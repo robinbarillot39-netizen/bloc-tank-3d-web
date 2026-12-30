@@ -7205,6 +7205,7 @@
           if (this.pc) { try { this.pc.close(); } catch (_) {} this.pc = null; }
           this.role = "none"; this.transport = "none"; this.connected = false;
           this.guestDesign = null; this.hostDesign = null; this.duelCode = ""; this.brCode = ""; this.infCode = "";
+          this._snapTick = 0; this._lastTankSig = new Map(); this._lastMeta = {}; this._lastInSig = "";
           if (duelCodeReveal) duelCodeReveal.classList.add("hidden");
           if (brCodeReveal) brCodeReveal.classList.add("hidden");
           if (btnBrStartMulti) btnBrStartMulti.classList.add("hidden");
@@ -7880,45 +7881,98 @@
             pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === "complete") { clearTimeout(timer); res(); } };
           });
         },
-        broadcastSnapshot() {
-          const tanks = getAllTanks().map(t => ({
-            id: t.id, team: t.team, kind: t.kind, x: +t.x.toFixed(2), z: +t.z.toFixed(2),
-            gy: +(t.gy || 0).toFixed(2), yaw: +t.yaw.toFixed(3), aimYaw: +t.aimYaw.toFixed(3),
-            alive: t.alive ? 1 : 0, resp: +(t.respawnTimer || 0).toFixed(1),
-            hp: Math.round((countAliveBlocks(t) / Math.max(1, t.totalBlocks)) * 100),
-          }));
-          const cps = state.gameType === "conquest"
-            ? state.capturePoints.map(c => [c.owner, +c.progress.toFixed(2), c.contested ? 1 : 0])
-            : [];
-          const prs = state.projectiles.slice(0, 48).map(p => [
-            +p.x.toFixed(1), +p.y.toFixed(1), +p.z.toFixed(1),
-            +p.vx.toFixed(1), +p.vz.toFixed(1), p.team === "blue" ? 1 : 0, p.isLaser ? 1 : 0,
+        broadcastSnapshot(forceFull = false) {
+          this._snapTick = (this._snapTick || 0) + 1;
+          const isFull = forceFull || (this._snapTick % 20 === 1);
+          if (!this._lastTankSig) this._lastTankSig = new Map();
+          if (!this._lastMeta) this._lastMeta = {};
+          const r1 = (v) => Math.round((v || 0) * 10) * 0.1;
+          const r2 = (v) => Math.round((v || 0) * 100) * 0.01;
+
+          const allT = getAllTanks();
+          const td = [];
+          const activeIds = [];
+          for (const t of allT) {
+            activeIds.push(t.id);
+            const x = r1(t.x), z = r1(t.z), gy = r1(t.gy || 0);
+            const yw = r2(t.yaw), ay = r2(t.aimYaw);
+            const al = t.alive ? 1 : 0;
+            const hp = Math.round((countAliveBlocks(t) / Math.max(1, t.totalBlocks)) * 100);
+            const vx = r1(t.vx || 0), vz = r1(t.vz || 0);
+            const rp = t.respawnTimer > 0.05 ? r1(t.respawnTimer) : 0;
+            const tm = t.team === "blue" ? 1 : 0;
+            const sig = `${x},${z},${gy},${yw},${ay},${al},${hp},${vx},${vz},${rp}`;
+            if (isFull || this._lastTankSig.get(t.id) !== sig) {
+              this._lastTankSig.set(t.id, sig);
+              // Compact positional array: [id, x, z, gy, yaw, aimYaw, alive, hp, vx, vz, resp, teamFlag]
+              td.push(rp ? [t.id, x, z, gy, yw, ay, al, hp, vx, vz, rp, tm] : [t.id, x, z, gy, yw, ay, al, hp, vx, vz, 0, tm]);
+            }
+          }
+
+          const pkt = { t: "snap" };
+          if (td.length > 0) pkt.td = td;
+          if (isFull && state.gameType === "infinite") pkt.ids = activeIds;
+
+          const prs = state.projectiles.slice(0, 40).map(p => [
+            r1(p.x), r1(p.y), r1(p.z),
+            r1(p.vx), r1(p.vz), p.team === "blue" ? 1 : 0, p.isLaser ? 1 : 0,
           ]);
-          const duel = state.gameType === "duel"
-            ? { blue: state.duel.blue, red: state.duel.red, round: state.duel.round, winner: state.duel.winner }
-            : null;
-          const br = state.gameType === "br"
-            ? {
-                aliveCount: state.br.aliveCount,
-                zone: {
-                  x: +state.br.zone.x.toFixed(1), z: +state.br.zone.z.toFixed(1), r: +state.br.zone.r.toFixed(1),
-                  targetX: +state.br.zone.targetX.toFixed(1), targetZ: +state.br.zone.targetZ.toFixed(1), targetR: +state.br.zone.targetR.toFixed(1),
-                  phase: state.br.zone.phase, timer: +state.br.zone.timer.toFixed(1), shrinking: !!state.br.zone.shrinking,
-                },
-              }
-            : null;
-          const inf = state.gameType === "infinite"
-            ? {
-                kills: state.inf.kills,
-                grafted: state.inf.grafted,
-                tier: state.inf.tier,
-                wrecks: state.wrecks.slice(0, 10).map(w => ({
-                  id: w.id, x: +w.x.toFixed(1), z: +w.z.toFixed(1), gy: +(w.gy || 0).toFixed(1), yaw: +w.yaw.toFixed(2),
-                  label: w.label, loot: w.loot,
-                })),
-              }
-            : null;
-          this.send({ t: "snap", tanks, cps, prs, sc: state.conqScore, duel, br, inf });
+          const prsSig = prs.length ? `${prs.length}:${prs[0][0]},${prs[0][2]}` : "0";
+          if (prs.length > 0 || this._lastMeta.prsSig !== "0") {
+            pkt.prs = prs;
+            this._lastMeta.prsSig = prsSig;
+          }
+
+          if (state.gameType === "conquest") {
+            const scSig = `${state.conqScore.blue}|${state.conqScore.red}|${Math.ceil(state.conqScore.timeLeft || 0)}|${state.conqScore.winner || ""}`;
+            if (isFull || this._lastMeta.sc !== scSig) {
+              this._lastMeta.sc = scSig;
+              pkt.sc = { blue: state.conqScore.blue, red: state.conqScore.red, timeLeft: r1(state.conqScore.timeLeft), winner: state.conqScore.winner };
+            }
+            const cps = state.capturePoints.map(c => [c.owner, r2(c.progress), c.contested ? 1 : 0]);
+            const cpsSig = JSON.stringify(cps);
+            if (isFull || this._lastMeta.cps !== cpsSig) {
+              this._lastMeta.cps = cpsSig;
+              pkt.cps = cps;
+            }
+          } else if (state.gameType === "duel") {
+            const dSig = `${state.duel.blue}|${state.duel.red}|${state.duel.round}|${state.duel.winner || ""}`;
+            if (isFull || this._lastMeta.duel !== dSig) {
+              this._lastMeta.duel = dSig;
+              pkt.duel = { blue: state.duel.blue, red: state.duel.red, round: state.duel.round, winner: state.duel.winner };
+            }
+          } else if (state.gameType === "br") {
+            const br = {
+              aliveCount: state.br.aliveCount,
+              zone: {
+                x: r1(state.br.zone.x), z: r1(state.br.zone.z), r: r1(state.br.zone.r),
+                targetX: r1(state.br.zone.targetX), targetZ: r1(state.br.zone.targetZ), targetR: r1(state.br.zone.targetR),
+                phase: state.br.zone.phase, timer: r1(state.br.zone.timer), shrinking: !!state.br.zone.shrinking,
+              },
+            };
+            const brSig = `${br.aliveCount}|${br.zone.r}|${br.zone.phase}|${br.zone.timer}|${br.zone.shrinking}`;
+            if (isFull || this._lastMeta.br !== brSig) {
+              this._lastMeta.br = brSig;
+              pkt.br = br;
+            }
+          } else if (state.gameType === "infinite") {
+            const inf = {
+              kills: state.inf.kills,
+              grafted: state.inf.grafted,
+              tier: state.inf.tier,
+              wrecks: state.wrecks.slice(0, 10).map(w => ({
+                id: w.id, x: r1(w.x), z: r1(w.z), gy: r1(w.gy || 0), yaw: r2(w.yaw),
+                label: w.label, loot: w.loot,
+              })),
+            };
+            const infSig = `${inf.kills}|${inf.grafted}|${inf.tier}|${inf.wrecks.map(w => w.id + ":" + (w.loot ? w.loot.length : 0)).join(",")}`;
+            if (isFull || this._lastMeta.inf !== infSig) {
+              this._lastMeta.inf = infSig;
+              pkt.inf = inf;
+            }
+          }
+
+          if (Object.keys(pkt).length > 1) this.send(pkt);
         },
         applySnapshot(snap) {
           if ((state.gameType !== "conquest" && state.gameType !== "duel" && state.gameType !== "br" && state.gameType !== "infinite") || state.mode !== "playing") return;
@@ -7974,28 +8028,52 @@
               state.capturePoints[i].contested = !!c[2];
             });
           }
-          if (snap.tanks) {
+          // Support both compact delta arrays (snap.td) and legacy object snapshots (snap.tanks)
+          const tankEntries = snap.td || snap.tanks;
+          if (tankEntries) {
             const byId = new Map(getAllTanks().map(t => [t.id, t]));
             const wasP2Alive = !!(state.player2 && state.player2.alive);
-            const seenIds = new Set();
-            for (const st of snap.tanks) {
-              seenIds.add(st.id);
-              let t = byId.get(st.id);
-              if (!t && state.gameType === "infinite" && st.team === "red") {
+            for (const raw of tankEntries) {
+              const isArr = Array.isArray(raw);
+              const id     = isArr ? raw[0] : raw.id;
+              const sx     = isArr ? raw[1] : raw.x;
+              const sz     = isArr ? raw[2] : raw.z;
+              const sgy    = isArr ? raw[3] : raw.gy;
+              const syaw   = isArr ? raw[4] : raw.yaw;
+              const saim   = isArr ? raw[5] : raw.aimYaw;
+              const salive = isArr ? !!raw[6] : !!raw.alive;
+              const shp    = isArr ? raw[7] : raw.hp;
+              const svx    = isArr ? (raw[8] || 0) : 0;
+              const svz    = isArr ? (raw[9] || 0) : 0;
+              const sresp  = isArr ? (raw[10] || 0) : (raw.resp || 0);
+              const steam  = isArr ? (raw[11] ? "blue" : "red") : raw.team;
+
+              let t = byId.get(id);
+              if (!t && state.gameType === "infinite" && steam === "red") {
                 t = createInfiniteEnemy(state.inf.tier || 1);
-                t.id = st.id; t.x = st.x; t.z = st.z; t.gy = st.gy;
+                t.id = id; t.x = sx; t.z = sz; t.gy = sgy;
                 state.enemies.push(t);
-                byId.set(st.id, t);
+                byId.set(id, t);
               }
               if (!t) continue;
-              t.x += (st.x - t.x) * 0.55; t.z += (st.z - t.z) * 0.55; t.gy = st.gy;
-              t.yaw = st.yaw; t.aimYaw = st.aimYaw;
-              t.alive = !!st.alive; t.respawnTimer = st.resp;
-              const targetAlive = Math.max(1, Math.round((st.hp / 100) * t.totalBlocks));
+
+              const wasDead = !t.alive;
+              const teleport = wasDead && salive || Math.hypot(sx - t.x, sz - t.z) > 14.0;
+              // Store authoritative network targets for 60 FPS client-side prediction & smooth interpolation!
+              t._netX = sx; t._netZ = sz; t._netGy = sgy;
+              t._netYaw = syaw; t._netAimYaw = saim;
+              t._netVx = svx; t._netVz = svz;
+              t._hasNet = true;
+              if (teleport) {
+                t.x = sx; t.z = sz; t.gy = sgy; t.yaw = syaw; t.aimYaw = saim; t.vx = svx; t.vz = svz;
+              }
+              t.alive = salive; t.respawnTimer = sresp;
+              const targetAlive = Math.max(1, Math.round((shp / 100) * t.totalBlocks));
               let cur = 0;
               for (const b of t.blocks) { b.alive = t.alive && (cur++ < targetAlive || b.type === "core"); }
             }
-            if (state.gameType === "infinite") {
+            if (state.gameType === "infinite" && Array.isArray(snap.ids)) {
+              const seenIds = new Set(snap.ids);
               state.enemies = state.enemies.filter(e => seenIds.has(e.id));
             }
             if (state.gameType === "br" && state.player2) {
@@ -8216,13 +8294,68 @@
 
           const wantFire = !!(state.mouse.down || state.keys.has("Space") || state.touch.firing || state.touch.quickFire);
           const wantDash = !!(state.keys.has("ShiftLeft") || state.keys.has("ShiftRight") || state.touch.wantDash);
+          const r2 = (v) => Math.round((v || 0) * 100) * 0.01;
+          const sInX = r2(worldGx), sInZ = r2(worldGz), sAim = r2(gAim);
+          const inSig = `${sInX},${sInZ},${sAim},${wantFire ? 1 : 0},${wantDash ? 1 : 0}`;
+          const inChanged = inSig !== MP._lastInSig;
+          const minInterval = (inChanged || Math.abs(sInX) > 0.01 || Math.abs(sInZ) > 0.01 || wantFire) ? 0.033 : 0.20;
           MP.sendAccum += dt;
-          if (MP.sendAccum >= 0.033 || state.touch.wantDash || state.touch.quickFire) {
+          if (MP.sendAccum >= minInterval || state.touch.wantDash || state.touch.quickFire) {
             MP.sendAccum = 0;
-            MP.send({ t: "in", inX: worldGx, inZ: worldGz, aimYaw: gAim, fire: wantFire, dash: wantDash });
+            MP._lastInSig = inSig;
+            MP.send({ t: "in", inX: sInX, inZ: sInZ, aimYaw: sAim, fire: wantFire, dash: wantDash });
             state.touch.wantDash = false;
             state.touch.quickFire = false;
           }
+
+          // 1) Client-Side Prediction on Guest's Own Tank (0ms input lag!) + Gentle Host Reconciliation
+          if (p.alive) {
+            const pSpd = p.baseSpeed * (p.dashTimer > 0 ? 2.15 : 1);
+            p.vx += (worldGx * pSpd - p.vx) * Math.min(1, dt * 11);
+            p.vz += (worldGz * pSpd - p.vz) * Math.min(1, dt * 11);
+            const pox = p.x, poz = p.z;
+            p.x += p.vx * dt;
+            p.z += p.vz * dt;
+            resolveObstacles(p);
+            p.gy = footprintHeight(p);
+            if (Math.hypot(p.x - pox, p.z - poz) > 0.025) {
+              const dYaw = Math.atan2(-p.vx, -p.vz);
+              const hDiff = Math.atan2(Math.sin(dYaw - p.yaw), Math.cos(dYaw - p.yaw));
+              p.yaw += hDiff * Math.min(1, dt * 11.0);
+            }
+            if (p._hasNet) {
+              const err = Math.hypot(p._netX - p.x, p._netZ - p.z);
+              if (err > 12.0) {
+                p.x = p._netX; p.z = p._netZ; p.gy = p._netGy;
+              } else if (err > 0.35) {
+                const corr = Math.min(1, dt * (err > 3.0 ? 14.0 : 6.5));
+                p.x += (p._netX - p.x) * corr;
+                p.z += (p._netZ - p.z) * corr;
+                p.gy += (p._netGy - p.gy) * corr;
+              }
+            }
+          }
+
+          // 2) 60 FPS Smooth Dead-Reckoning & Interpolation for All Other Tanks & Projectiles
+          const lerpPos = Math.min(1, dt * 15.0);
+          const lerpAng = Math.min(1, dt * 18.0);
+          for (const t of getAllTanks()) {
+            if (t === p || !t._hasNet) continue;
+            t._netX += (t._netVx || 0) * dt;
+            t._netZ += (t._netVz || 0) * dt;
+            t.x  += (t._netX  - t.x)  * lerpPos;
+            t.z  += (t._netZ  - t.z)  * lerpPos;
+            t.gy += (t._netGy - (t.gy || 0)) * lerpPos;
+            const yDiff = Math.atan2(Math.sin(t._netYaw - t.yaw), Math.cos(t._netYaw - t.yaw));
+            const aDiff = Math.atan2(Math.sin(t._netAimYaw - t.aimYaw), Math.cos(t._netAimYaw - t.aimYaw));
+            t.yaw    += yDiff * lerpAng;
+            t.aimYaw += aDiff * lerpAng;
+          }
+          for (const pr of state.projectiles) {
+            pr.x += (pr.vx || 0) * dt;
+            pr.z += (pr.vz || 0) * dt;
+          }
+
           const cam = state.cam;
           cam.dist += (cam.targetDist - cam.dist) * Math.min(1, dt * 10);
           cam.fpsFov += (cam.fpsTargetFov - cam.fpsFov) * Math.min(1, dt * 12);
