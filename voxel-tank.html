@@ -10154,23 +10154,23 @@
           const woodDark = [0.32, 0.21, 0.11];
           for (const pd of PONDS) {
             if (pd.isFountain) {
-              if (!inFrustum(0, 1.5, 0, Math.max(pd.rx, pd.rz) * 1.3 + 4.0)) continue;
-              // Sculpted Circular Stone Fountain in center of the roundabout!
-              addOpaque(MESH_CYL, 0, 0.34, 0, pd.rx * 2.18, 0.68, pd.rz * 2.18, 0, 0, 0, activeTheme.roadCurb, 0, 0.68, 0.65, 0.0);
-              addReflectDisc(0, 0.63, 0, pd.rx * 1.94, 0.06, pd.rz * 1.94, 0, waterCol, 0.04, 0.65);
-              addOpaque(MESH_CYL,    0, 1.15, 0, 1.4, 1.8, 1.4, 0, 0, 0, activeTheme.stone, 0, 0.65, 0.55, 0.0);
-              addOpaque(MESH_CYL,    0, 1.85, 0, 2.3, 0.28, 2.3, 0, 0, 0, activeTheme.roadCurb, 0, 0.60, 0.50, 0.0);
-              addOpaque(MESH_SPHERE, 0, 2.35, 0, 0.78, 0.78, 0.78, 0, 0, 0, activeTheme.stone, 0, 0.55, 0.4, 0.0);
-              const sprayH = 2.88 + Math.sin(state.time * 6.0) * 0.18;
-              addTrans(MESH_SPHERE, 0, sprayH, 0, 0.56, 0.72, 0.56, 0, 0, 0, [0.76, 0.94, 1.0], 0.42, 0.08, 0.1, 5.0);
-              // 4 Sparkling animated water arcs spilling from the upper bowl into the basin
-              for (let j = 0; j < 4; j++) {
-                const ja = j * Math.PI * 0.5 + state.time * 0.6;
-                const phase = (state.time * 2.4 + j * 0.25) % 1.0;
-                const jr = 1.05 + phase * 1.65;
-                const jy = 1.90 + Math.sin(phase * Math.PI) * 0.45 - phase * 1.25;
-                addTrans(MESH_SPHERE, Math.cos(ja) * jr, jy, Math.sin(ja) * jr, 0.26, 0.26, 0.26, 0, 0, 0, [0.80, 0.95, 1.0], 0.45, 0.06, 0.05, 5.0);
-              }
+              if (!inFrustum(0, 2.5, 0, Math.max(pd.rx, pd.rz) * 1.3 + 4.5)) continue;
+              // Low-cost Sculpted Bronze & Marble Tank Victory Statue (0 water reflections, 0 translucent particles!)
+              const s = pd.rx / 4.0;
+              const marbleCol = isDark > 0.5 ? [0.54, 0.55, 0.58] : [0.88, 0.86, 0.82];
+              const bronzeCol = [0.76, 0.58, 0.24];
+              const bronzeHi  = [0.90, 0.72, 0.32];
+              // Stepped granite & marble pedestal
+              addOpaque(MESH_CYL,   0, 0.30, 0, pd.rx * 2.10, 0.60, pd.rz * 2.10, 0, 0, 0, activeTheme.roadCurb, 0, 0.72, 0.60, 0.0);
+              addOpaque(MESH_CYL,   0, 0.88, 0, pd.rx * 1.50, 0.58, pd.rz * 1.50, 0, 0, 0, marbleCol, 0, 0.42, 0.25, 0.0);
+              addOpaque(MESH_BEVEL, 0, 1.85, 0, 2.75 * s, 1.45, 2.10 * s, 0, 0.35, 0, marbleCol, 0, 0.38, 0.20, 0.0);
+              // Heroic Golden-Bronze Monumental Tank Sculpture atop the plinth
+              const stYaw = 0.35;
+              const cs = Math.cos(stYaw), ss = Math.sin(stYaw);
+              addOpaque(MESH_BEVEL,  0, 2.86, 0, 2.35 * s, 0.66 * s, 1.55 * s, 0, stYaw, 0, bronzeCol, 0.05, 0.28, 0.18, 1.0);
+              addOpaque(MESH_CYL,    0, 3.32 + 0.10 * s, 0, 1.18 * s, 0.52 * s, 1.18 * s, 0, stYaw, 0, bronzeHi,  0.08, 0.24, 0.15, 1.0);
+              addOpaque(MESH_SPHERE, 0, 3.60 + 0.14 * s, 0, 0.58 * s, 0.34 * s, 0.58 * s, 0, stYaw, 0, bronzeHi,  0.10, 0.22, 0.12, 1.0);
+              addOpaque(MESH_CYL,    -ss * 1.25 * s, 3.55 + 0.22 * s, -cs * 1.25 * s, 0.20 * s, 2.15 * s, 0.20 * s, -Math.PI * 0.5 + 0.24, stYaw, 0, bronzeHi, 0.08, 0.22, 0.12, 1.0);
             } else {
               const pondRad = Math.max(pd.rx, pd.rz) * 1.35 + (pd.lobe ? Math.hypot(pd.lobe.dx, pd.lobe.dz) + Math.max(pd.lobe.rx, pd.lobe.rz) : 0) + 6.0;
               if (!inFrustum(pd.x, 0.2, pd.z, pondRad)) continue;
@@ -11267,9 +11267,9 @@
               }
             }
 
-            // Organic multi-lobe mirror lakes, village ponds & central fountain
-            octx.fillStyle = "rgba(56, 189, 248, 0.82)";
+            // Organic multi-lobe mirror lakes, village ponds & central monument statue
             for (const pd of PONDS) {
+              octx.fillStyle = pd.isFountain ? "rgba(217, 170, 68, 0.92)" : "rgba(56, 189, 248, 0.82)";
               octx.beginPath();
               octx.ellipse(toMapX(pd.x), toMapY(pd.z), pd.rx * sx, pd.rz * sy, pd.rot || 0, 0, Math.PI * 2);
               octx.fill();
