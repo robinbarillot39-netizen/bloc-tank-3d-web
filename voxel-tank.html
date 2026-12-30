@@ -3008,9 +3008,99 @@
         }
       `;
 
+      // 3b) ULTRA-LIGHT MOBILE/ECO SHADER (mediump FP16, zero texture reads, zero noise/FBM/pow)
+      const VS_ECO = `
+        attribute vec3 aPos;
+        attribute vec3 aNorm;
+        attribute vec2 aUv;
+        attribute vec3 iPos;
+        attribute vec3 iScale;
+        attribute vec3 iRot;
+        attribute vec4 iColor;
+        attribute vec3 iMat;
+
+        uniform mat4 uVP;
+        uniform float uTime;
+
+        varying vec3 vNorm;
+        varying vec4 vColor;
+        varying vec3 vMat;
+        varying vec3 vWorldPos;
+        ${GLSL_ROT}
+
+        void main() {
+          vec3 wp = applyRot(aPos * iScale, iRot) + iPos;
+          if (iMat.z > 6.5 && iMat.z < 7.5) {
+            float h = clamp(aUv.y, 0.0, 1.0);
+            wp.x += sin(uTime * 2.15 + iPos.x * 0.14 + iPos.z * 0.11) * 0.22 * h * h * iScale.y;
+          }
+          vNorm = normalize(applyRot(aNorm, iRot));
+          vColor = iColor;
+          vMat = iMat;
+          vWorldPos = wp;
+          gl_Position = uVP * vec4(wp, 1.0);
+        }
+      `;
+
+      const FS_ECO = `
+        precision mediump float;
+        varying vec3 vNorm;
+        varying vec4 vColor;
+        varying vec3 vMat;
+        varying vec3 vWorldPos;
+
+        uniform vec3 uSunDir;
+        uniform vec3 uSunColor;
+        uniform vec3 uAmbient;
+        uniform vec3 uFogColor;
+        uniform vec3 uCamPos;
+        uniform float uAlpha;
+        uniform float uIsDark;
+
+        void main() {
+          vec3 N = normalize(vNorm);
+          vec3 L = normalize(uSunDir);
+          vec3 V = normalize(uCamPos - vWorldPos);
+          vec3 albedo = vColor.rgb;
+          float emissive = vColor.a;
+          float mType = vMat.z;
+
+          if (mType > 3.5 && mType < 4.3) {
+            float lane = step(abs(vWorldPos.x), 0.18) * step(0.45, fract(vWorldPos.z * 0.16))
+                       + step(abs(vWorldPos.z), 0.18) * step(0.45, fract(vWorldPos.x * 0.16));
+            albedo = mix(albedo, vec3(0.88, 0.86, 0.78), clamp(lane, 0.0, 1.0) * 0.55);
+          }
+
+          float ndl = max(dot(N, L), 0.0);
+          float hemi = N.y * 0.5 + 0.5;
+          vec3 skyAmb = mix(vec3(0.44, 0.58, 0.80), vec3(0.16, 0.22, 0.38), uIsDark);
+          vec3 gndAmb = mix(vec3(0.30, 0.28, 0.24), vec3(0.09, 0.10, 0.13), uIsDark);
+          vec3 amb = mix(gndAmb, skyAmb, hemi) * 0.65 + uAmbient * 0.45;
+
+          float spec = 0.0;
+          if ((mType > 0.5 && mType < 1.5) || (mType > 5.5 && mType < 6.5)) {
+            vec3 H = normalize(L + V);
+            float ndh = max(dot(N, H), 0.0);
+            float p = ndh * ndh;
+            p = p * p;
+            spec = p * p * (mType > 5.5 ? 0.62 : 0.30);
+          }
+
+          vec3 col = albedo * (amb + uSunColor * ndl * 0.82) + uSunColor * spec;
+          col = mix(col, albedo * 1.45, emissive);
+
+          float dist = length(uCamPos - vWorldPos);
+          float fogFactor = clamp((dist - 38.0) * 0.0046, 0.0, 0.82);
+          col = mix(col, uFogColor, fogFactor * (1.0 - emissive * 0.7));
+
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), uAlpha);
+        }
+      `;
+
       const progShadow = linkProgram(VS_SHADOW, FS_SHADOW);
       const progSky    = linkProgram(VS_QUAD, FS_SKY);
       const progPBR    = linkProgram(VS_PBR, FS_PBR);
+      const progEco    = linkProgram(VS_ECO, FS_ECO);
       const progPost   = linkProgram(VS_QUAD, FS_POST);
 
       // =======================================================================
@@ -3410,6 +3500,25 @@
         uShadowTex: gl.getUniformLocation(progPBR, "uShadowTex"),
         uReflTex: gl.getUniformLocation(progPBR, "uReflTex"),
       };
+      const locEco = {
+        aPos: gl.getAttribLocation(progEco, "aPos"),
+        aNorm: gl.getAttribLocation(progEco, "aNorm"),
+        aUv: gl.getAttribLocation(progEco, "aUv"),
+        iPos: gl.getAttribLocation(progEco, "iPos"),
+        iScale: gl.getAttribLocation(progEco, "iScale"),
+        iRot: gl.getAttribLocation(progEco, "iRot"),
+        iColor: gl.getAttribLocation(progEco, "iColor"),
+        iMat: gl.getAttribLocation(progEco, "iMat"),
+        uVP: gl.getUniformLocation(progEco, "uVP"),
+        uTime: gl.getUniformLocation(progEco, "uTime"),
+        uSunDir: gl.getUniformLocation(progEco, "uSunDir"),
+        uSunColor: gl.getUniformLocation(progEco, "uSunColor"),
+        uAmbient: gl.getUniformLocation(progEco, "uAmbient"),
+        uFogColor: gl.getUniformLocation(progEco, "uFogColor"),
+        uCamPos: gl.getUniformLocation(progEco, "uCamPos"),
+        uAlpha: gl.getUniformLocation(progEco, "uAlpha"),
+        uIsDark: gl.getUniformLocation(progEco, "uIsDark"),
+      };
       const locSh = {
         aPos: gl.getAttribLocation(progShadow, "aPos"),
         iPos: gl.getAttribLocation(progShadow, "iPos"),
@@ -3485,12 +3594,16 @@
         gl.vertexAttribPointer(targetLoc.aPos, 3, gl.FLOAT, false, 32, 0);
         setDivisor(targetLoc.aPos, 0);
         if (!isShadowPass) {
-          gl.enableVertexAttribArray(targetLoc.aNorm);
-          gl.vertexAttribPointer(targetLoc.aNorm, 3, gl.FLOAT, false, 32, 12);
-          setDivisor(targetLoc.aNorm, 0);
-          gl.enableVertexAttribArray(targetLoc.aUv);
-          gl.vertexAttribPointer(targetLoc.aUv, 2, gl.FLOAT, false, 32, 24);
-          setDivisor(targetLoc.aUv, 0);
+          if (targetLoc.aNorm >= 0) {
+            gl.enableVertexAttribArray(targetLoc.aNorm);
+            gl.vertexAttribPointer(targetLoc.aNorm, 3, gl.FLOAT, false, 32, 12);
+            setDivisor(targetLoc.aNorm, 0);
+          }
+          if (targetLoc.aUv >= 0) {
+            gl.enableVertexAttribArray(targetLoc.aUv);
+            gl.vertexAttribPointer(targetLoc.aUv, 2, gl.FLOAT, false, 32, 24);
+            setDivisor(targetLoc.aUv, 0);
+          }
         }
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ibo);
 
@@ -10005,7 +10118,7 @@
         const ecoObsDist  = isEco ? 125 : 185;
         const ecoTreeLod2 = isEco ? 3025 : 9025;  // 55u vs 95u
         const ecoBldDist  = isEco ? 235 : 350;
-        const ecoBldLod2  = isEco ? 9025 : 21025; // 95u vs 145u
+        const ecoBldLod2  = (isEco && state.gameType === "duel") ? 1600 : (isEco ? 9025 : 21025); // 40u duel-Eco / 95u Eco / 145u Perf+
         const isDark = activeTheme === THEMES.dark ? 1.0 : 0.0;
         const sunRaw = isDark > 0.5 ? [-0.56, 0.34, -0.75] : [0.58, 0.40, -0.71];
         const sunL = Math.hypot(sunRaw[0], sunRaw[1], sunRaw[2]);
@@ -10730,51 +10843,72 @@
           gl.disable(gl.SCISSOR_TEST);
           gl.viewport(0, 0, glCanvas.width, glCanvas.height);
         }
+        if (isEco) {
+          // Fast clearColor sky (skips full-screen HDRI FBM cloud shader pass on budget mobile GPUs!)
+          const fc = activeTheme.fog;
+          gl.clearColor(fc[0], fc[1], fc[2], 1.0);
+        }
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-        // 3a) Procedural HDRI Atmospheric Sky Dome
-        renderSkyDome(invVpMat, eye, sunDir, isDark);
+        // 3a) Procedural HDRI Atmospheric Sky Dome (skipped in Éco for massive mobile fillrate gain)
+        if (!isEco) {
+          renderSkyDome(invVpMat, eye, sunDir, isDark);
+        }
 
-        // 3b) Opaque Multi-Mesh PBR World (zero harsh voxel borders on terrain, roads, walls & smooth meshes!)
+        // 3b) Opaque Multi-Mesh World (dedicated ultra-light FS_ECO in Éco mode, full PBR in Perf/Ultra)
         gl.enable(gl.DEPTH_TEST);
         gl.enable(gl.CULL_FACE);
         gl.cullFace(gl.BACK);
         gl.disable(gl.BLEND);
         gl.depthMask(true);
-        gl.useProgram(progPBR);
-        setCommonPBRUniforms(eye, sunDir, isDark, isUltra, isUltra, -100.0, vpMat);
-        gl.uniform1f(locPBR.uAlpha, 1.0);
-        gl.uniform1f(locPBR.uBevel, 0.0);
-        for (let m = 0; m < MESH_GRASS; m++) {
-          drawMeshBatch(m, opaqueBatches[m], locPBR, false);
+        const activeLoc = isEco ? locEco : locPBR;
+        if (isEco) {
+          gl.useProgram(progEco);
+          gl.uniformMatrix4fv(locEco.uVP, false, vpMat);
+          gl.uniform1f(locEco.uTime, state.time);
+          gl.uniform3fv(locEco.uSunDir, sunDir);
+          gl.uniform3fv(locEco.uSunColor, activeTheme.sunColor);
+          gl.uniform3fv(locEco.uAmbient, activeTheme.ambient);
+          gl.uniform3fv(locEco.uFogColor, activeTheme.fog);
+          gl.uniform3fv(locEco.uCamPos, eye);
+          gl.uniform1f(locEco.uIsDark, isDark);
+          gl.uniform1f(locEco.uAlpha, 1.0);
+        } else {
+          gl.useProgram(progPBR);
+          setCommonPBRUniforms(eye, sunDir, isDark, isUltra, isUltra, -100.0, vpMat);
+          gl.uniform1f(locPBR.uAlpha, 1.0);
+          gl.uniform1f(locPBR.uBevel, 0.0);
         }
-        drawMeshBatch(MESH_TERRAIN, opaqueBatches[MESH_TERRAIN], locPBR, false);
+        for (let m = 0; m < MESH_GRASS; m++) {
+          drawMeshBatch(m, opaqueBatches[m], activeLoc, false);
+        }
+        drawMeshBatch(MESH_TERRAIN, opaqueBatches[MESH_TERRAIN], activeLoc, false);
 
         // 3b-grass) Double-sided 3D Wind-Swaying Meadow Grass Blades!
         if (opaqueBatches[MESH_GRASS].count > 0) {
           gl.disable(gl.CULL_FACE);
-          drawMeshBatch(MESH_GRASS, opaqueBatches[MESH_GRASS], locPBR, false);
+          drawMeshBatch(MESH_GRASS, opaqueBatches[MESH_GRASS], activeLoc, false);
           gl.enable(gl.CULL_FACE);
         }
 
-        // 3c) Planar Reflective Organic Lakes, Central Fountain & Studio Glaze
+        // 3c) Planar Reflective Organic Lakes & Studio Glaze
         if (reflWaterBatch.count > 0) {
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
           gl.depthMask(false);
-          gl.uniform1f(locPBR.uAlpha, state.mode === "editor" ? 0.30 : 0.88);
-          gl.uniform1f(locPBR.uBevel, 0.0);
-          drawMeshBatch(MESH_CYL, reflWaterBatch, locPBR, false);
+          gl.uniform1f(activeLoc.uAlpha, state.mode === "editor" ? 0.30 : 0.88);
+          if (!isEco) gl.uniform1f(locPBR.uBevel, 0.0);
+          drawMeshBatch(MESH_CYL, reflWaterBatch, activeLoc, false);
         }
 
         // 3d) Translucent Multi-Mesh Elements (Glass Windows, Shield Domes, Flames, Volumetric Smoke Spheres!)
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.depthMask(false);
-        gl.uniform1f(locPBR.uAlpha, 0.62);
-        gl.uniform1f(locPBR.uBevel, 0.0);
+        gl.uniform1f(activeLoc.uAlpha, 0.62);
+        if (!isEco) gl.uniform1f(locPBR.uBevel, 0.0);
         for (let m = 0; m < MESH_COUNT; m++) {
-          drawMeshBatch(m, transBatches[m], locPBR, false);
+          drawMeshBatch(m, transBatches[m], activeLoc, false);
         }
         gl.depthMask(true);
         gl.disable(gl.BLEND);
@@ -11172,30 +11306,133 @@
             const sy = mapH / ARENA_H;
 
             octx.save();
-            octx.fillStyle = state.gameType === "br" ? "rgba(116, 86, 46, 0.88)" : (state.gameType === "infinite" ? "rgba(14, 34, 18, 0.90)" : "rgba(22, 42, 26, 0.86)");
-            octx.strokeStyle = state.gameType === "br" ? "rgba(245, 158, 11, 0.65)" : (state.gameType === "infinite" ? "rgba(52, 211, 153, 0.62)" : "rgba(148, 163, 184, 0.55)");
-            octx.lineWidth = 1.5;
-            octx.beginPath();
-            octx.roundRect(mx0 - 4, my0 - 4, mapW + 8, mapH + 8, 10);
-            octx.fill();
-            octx.stroke();
+            let mm = render2DOverlay._mm;
+            if (!mm) {
+              const c = document.createElement("canvas");
+              mm = render2DOverlay._mm = { canvas: c, ctx: c.getContext("2d"), key: "", tick: 0 };
+            }
+            const pad = 4;
+            const bgW = mapW + pad * 2, bgH = mapH + pad * 2;
+            const baseKey = `${state.gameType}_${mapW}_${mapH}_${ARENA_W}_${ARENA_H}`;
+            mm.tick++;
+            if (!mm.key.startsWith(baseKey) || (mm.tick & 15) === 0) {
+              let aliveCnt = 0;
+              for (let i = 0; i < state.buildings.length; i++) if (state.buildings[i].alive) aliveCnt++;
+              for (let i = 0; i < state.groundObstacles.length; i++) if (state.groundObstacles[i].alive) aliveCnt++;
+              const fullKey = `${baseKey}_${aliveCnt}`;
+              if (mm.key !== fullKey) {
+                mm.key = fullKey;
+                if (mm.canvas.width !== bgW || mm.canvas.height !== bgH) {
+                  mm.canvas.width = bgW; mm.canvas.height = bgH;
+                }
+                const mctx = mm.ctx;
+                mctx.clearRect(0, 0, bgW, bgH);
+                const bToX = (wx) => pad + ((wx + HALF_W) / ARENA_W) * mapW;
+                const bToY = (wz) => pad + ((wz + HALF_H) / ARENA_H) * mapH;
+
+                mctx.fillStyle = state.gameType === "br" ? "rgba(116, 86, 46, 0.88)" : (state.gameType === "infinite" ? "rgba(14, 34, 18, 0.90)" : "rgba(22, 42, 26, 0.86)");
+                mctx.strokeStyle = state.gameType === "br" ? "rgba(245, 158, 11, 0.65)" : (state.gameType === "infinite" ? "rgba(52, 211, 153, 0.62)" : "rgba(148, 163, 184, 0.55)");
+                mctx.lineWidth = 1.5;
+                mctx.beginPath();
+                mctx.roundRect(0.75, 0.75, bgW - 1.5, bgH - 1.5, 10);
+                mctx.fill();
+                mctx.stroke();
+
+                if (state.gameType === "br") {
+                  mctx.fillStyle = "rgba(156, 114, 70, 0.92)";
+                  for (const b of state.buildings) {
+                    if (!b.alive) continue;
+                    mctx.beginPath();
+                    mctx.ellipse(bToX(b.x), bToY(b.z), Math.max(2.2, b.w * 0.48 * sx), Math.max(2.2, b.d * 0.48 * sy), 0, 0, Math.PI * 2);
+                    mctx.fill();
+                  }
+                } else if (state.gameType === "infinite") {
+                  mctx.fillStyle = "rgba(74, 142, 62, 0.56)";
+                  for (const c of (state.clearings || [])) {
+                    mctx.beginPath();
+                    mctx.ellipse(bToX(c.x), bToY(c.z), c.r * sx, c.r * sy, 0, 0, Math.PI * 2);
+                    mctx.fill();
+                  }
+                } else {
+                  mctx.fillStyle = "rgba(100, 112, 128, 0.75)";
+                  mctx.fillRect(bToX(-7), pad, 14 * sx, mapH);
+                  mctx.fillRect(pad, bToY(-7), mapW, 14 * sy);
+                  if (state.gameType === "conquest") {
+                    mctx.fillStyle = "rgba(71, 85, 105, 0.72)";
+                    mctx.fillRect(bToX(-168), bToY(-132), 336 * sx, 264 * sy);
+                    mctx.fillStyle = "rgba(100, 112, 128, 0.75)";
+                    for (const r of EXTRA_ROADS) mctx.fillRect(bToX(r.cx - r.hx), bToY(r.cz - r.hz), Math.max(1.5, r.hx * 2 * sx), Math.max(1.5, r.hz * 2 * sy));
+                    for (const b of state.buildings) {
+                      if (!b.alive) continue;
+                      mctx.fillStyle = b.tier === "skyscraper" ? "rgba(226, 232, 240, 0.92)" : "rgba(148, 163, 184, 0.85)";
+                      mctx.fillRect(bToX(b.x - b.w * 0.5), bToY(b.z - b.d * 0.5), Math.max(1.8, b.w * sx), Math.max(1.8, b.d * sy));
+                    }
+                  } else if (state.gameType === "duel") {
+                    mctx.fillStyle = "rgba(58, 68, 82, 0.78)";
+                    mctx.fillRect(pad, pad, mapW, mapH);
+                    mctx.fillStyle = "rgba(100, 112, 128, 0.85)";
+                    mctx.fillRect(bToX(-7), pad, 14 * sx, mapH);
+                    mctx.fillRect(pad, bToY(-7), mapW, 14 * sy);
+                    for (const r of EXTRA_ROADS) mctx.fillRect(bToX(r.cx - r.hx), bToY(r.cz - r.hz), Math.max(2, r.hx * 2 * sx), Math.max(2, r.hz * 2 * sy));
+                    mctx.fillStyle = "rgba(148, 154, 162, 0.88)";
+                    mctx.beginPath();
+                    mctx.arc(bToX(0), bToY(0), 11.5 * sx, 0, Math.PI * 2);
+                    mctx.fill();
+                    for (const b of state.buildings) {
+                      if (!b.alive) continue;
+                      mctx.fillStyle = b.tier === "skyscraper" ? "rgba(226, 232, 240, 0.94)" : "rgba(162, 174, 192, 0.90)";
+                      mctx.fillRect(bToX(b.x - b.w * 0.5), bToY(b.z - b.d * 0.5), Math.max(2.5, b.w * sx), Math.max(2.5, b.d * sy));
+                    }
+                  } else {
+                    mctx.fillRect(bToX(-97), bToY(-75), 10 * sx, 150 * sy);
+                    mctx.fillRect(bToX( 87), bToY(-75), 10 * sx, 150 * sy);
+                    mctx.fillRect(bToX(-97), bToY(-75), 194 * sx, 10 * sy);
+                    mctx.fillRect(bToX(-97), bToY( 65), 194 * sx, 10 * sy);
+                    mctx.fillStyle = "rgba(100, 112, 128, 0.75)";
+                    for (const r of EXTRA_ROADS) mctx.fillRect(bToX(r.cx - r.hx), bToY(r.cz - r.hz), r.hx * 2 * sx, r.hz * 2 * sy);
+                    mctx.fillStyle = "rgba(148, 154, 162, 0.85)";
+                    mctx.beginPath();
+                    mctx.arc(bToX(0), bToY(0), 15.8 * sx, 0, Math.PI * 2);
+                    mctx.fill();
+                  }
+                }
+
+                for (const pd of PONDS) {
+                  mctx.fillStyle = pd.isFountain ? "rgba(217, 170, 68, 0.92)" : "rgba(56, 189, 248, 0.82)";
+                  mctx.beginPath();
+                  mctx.ellipse(bToX(pd.x), bToY(pd.z), pd.rx * sx, pd.rz * sy, pd.rot || 0, 0, Math.PI * 2);
+                  mctx.fill();
+                  if (pd.lobe) {
+                    mctx.beginPath();
+                    mctx.ellipse(bToX(pd.x + pd.lobe.dx), bToY(pd.z + pd.lobe.dz), pd.lobe.rx * sx, pd.lobe.rz * sy, (pd.rot || 0) * 0.5, 0, Math.PI * 2);
+                    mctx.fill();
+                  }
+                }
+
+                for (const o of state.groundObstacles) {
+                  if (!o.alive) continue;
+                  const ox = bToX(o.x), oy = bToY(o.z);
+                  if (o.kind === "trunk") {
+                    mctx.fillStyle = o.style === "pine" ? "rgba(22, 110, 56, 0.90)" : (o.style === "birch" ? "rgba(134, 196, 84, 0.85)" : "rgba(52, 168, 83, 0.85)");
+                    mctx.beginPath();
+                    mctx.arc(ox, oy, 1.8, 0, Math.PI * 2);
+                    mctx.fill();
+                  } else if (o.kind === "house") {
+                    mctx.fillStyle = "rgba(224, 134, 96, 0.9)";
+                    mctx.fillRect(ox - 0.9, oy - 0.9, 1.8, 1.8);
+                  }
+                }
+              }
+            }
+            octx.drawImage(mm.canvas, mx0 - pad, my0 - pad);
 
             if (state.gameType === "br") {
-              // Desert rock outcrops on minimap
-              for (const b of state.buildings) {
-                if (!b.alive) continue;
-                octx.fillStyle = "rgba(156, 114, 70, 0.92)";
-                octx.beginPath();
-                octx.ellipse(toMapX(b.x), toMapY(b.z), Math.max(2.2, b.w * 0.48 * sx), Math.max(2.2, b.d * 0.48 * sy), 0, 0, Math.PI * 2);
-                octx.fill();
-              }
-              // Shrinking Safe Zone circles (current amber-red storm border + dashed white next target)
+              // Dynamic Shrinking Safe Zone circles (current amber-red storm border + dashed white next target)
               const z = state.br.zone;
               octx.save();
               octx.beginPath();
               octx.rect(mx0, my0, mapW, mapH);
               octx.clip();
-              // Next target safe zone (white dashed)
               if (z.targetR > 4 && z.targetR < z.r - 2) {
                 octx.strokeStyle = "rgba(255, 255, 255, 0.72)";
                 octx.lineWidth = 1.1;
@@ -11205,94 +11442,12 @@
                 octx.stroke();
                 octx.setLineDash([]);
               }
-              // Current sandstorm perimeter (glowing orange-red)
               octx.strokeStyle = z.shrinking ? "rgba(239, 68, 68, 0.95)" : "rgba(245, 158, 11, 0.92)";
               octx.lineWidth = 1.9;
               octx.beginPath();
               octx.ellipse(toMapX(z.x), toMapY(z.z), Math.max(1, z.r * sx), Math.max(1, z.r * sy), 0, 0, Math.PI * 2);
               octx.stroke();
               octx.restore();
-            } else if (state.gameType === "infinite") {
-              // Sunlit forest clearings on minimap
-              octx.fillStyle = "rgba(74, 142, 62, 0.56)";
-              for (const c of (state.clearings || [])) {
-                octx.beginPath();
-                octx.ellipse(toMapX(c.x), toMapY(c.z), c.r * sx, c.r * sy, 0, 0, Math.PI * 2);
-                octx.fill();
-              }
-            } else {
-              // Roads & Town Square on minimap
-              octx.fillStyle = "rgba(100, 112, 128, 0.75)";
-              octx.fillRect(toMapX(-7), my0, 14 * sx, mapH);
-              octx.fillRect(mx0, toMapY(-7), mapW, 14 * sy);
-              if (state.gameType === "conquest") {
-                octx.fillStyle = "rgba(71, 85, 105, 0.72)";
-                octx.fillRect(toMapX(-168), toMapY(-132), 336 * sx, 264 * sy);
-                octx.fillStyle = "rgba(100, 112, 128, 0.75)";
-                for (const r of EXTRA_ROADS) octx.fillRect(toMapX(r.cx - r.hx), toMapY(r.cz - r.hz), Math.max(1.5, r.hx * 2 * sx), Math.max(1.5, r.hz * 2 * sy));
-                for (const b of state.buildings) {
-                  if (!b.alive) continue;
-                  octx.fillStyle = b.tier === "skyscraper" ? "rgba(226, 232, 240, 0.92)" : "rgba(148, 163, 184, 0.85)";
-                  octx.fillRect(toMapX(b.x - b.w * 0.5), toMapY(b.z - b.d * 0.5), Math.max(1.8, b.w * sx), Math.max(1.8, b.d * sy));
-                }
-              } else if (state.gameType === "duel") {
-                octx.fillStyle = "rgba(58, 68, 82, 0.78)";
-                octx.fillRect(mx0, my0, mapW, mapH);
-                octx.fillStyle = "rgba(100, 112, 128, 0.85)";
-                octx.fillRect(toMapX(-7), my0, 14 * sx, mapH);
-                octx.fillRect(mx0, toMapY(-7), mapW, 14 * sy);
-                for (const r of EXTRA_ROADS) octx.fillRect(toMapX(r.cx - r.hx), toMapY(r.cz - r.hz), Math.max(2, r.hx * 2 * sx), Math.max(2, r.hz * 2 * sy));
-                octx.fillStyle = "rgba(148, 154, 162, 0.88)";
-                octx.beginPath();
-                octx.arc(toMapX(0), toMapY(0), 11.5 * sx, 0, Math.PI * 2);
-                octx.fill();
-                for (const b of state.buildings) {
-                  if (!b.alive) continue;
-                  octx.fillStyle = b.tier === "skyscraper" ? "rgba(226, 232, 240, 0.94)" : "rgba(162, 174, 192, 0.90)";
-                  octx.fillRect(toMapX(b.x - b.w * 0.5), toMapY(b.z - b.d * 0.5), Math.max(2.5, b.w * sx), Math.max(2.5, b.d * sy));
-                }
-              } else {
-                // Outer hamlet ring road
-                octx.fillRect(toMapX(-97), toMapY(-75), 10 * sx, 150 * sy);
-                octx.fillRect(toMapX( 87), toMapY(-75), 10 * sx, 150 * sy);
-                octx.fillRect(toMapX(-97), toMapY(-75), 194 * sx, 10 * sy);
-                octx.fillRect(toMapX(-97), toMapY( 65), 194 * sx, 10 * sy);
-                octx.fillStyle = "rgba(100, 112, 128, 0.75)";
-                for (const r of EXTRA_ROADS) octx.fillRect(toMapX(r.cx - r.hx), toMapY(r.cz - r.hz), r.hx * 2 * sx, r.hz * 2 * sy);
-                // Circular central roundabout on minimap
-                octx.fillStyle = "rgba(148, 154, 162, 0.85)";
-                octx.beginPath();
-                octx.arc(toMapX(0), toMapY(0), 15.8 * sx, 0, Math.PI * 2);
-                octx.fill();
-              }
-            }
-
-            // Organic multi-lobe mirror lakes, village ponds & central monument statue
-            for (const pd of PONDS) {
-              octx.fillStyle = pd.isFountain ? "rgba(217, 170, 68, 0.92)" : "rgba(56, 189, 248, 0.82)";
-              octx.beginPath();
-              octx.ellipse(toMapX(pd.x), toMapY(pd.z), pd.rx * sx, pd.rz * sy, pd.rot || 0, 0, Math.PI * 2);
-              octx.fill();
-              if (pd.lobe) {
-                octx.beginPath();
-                octx.ellipse(toMapX(pd.x + pd.lobe.dx), toMapY(pd.z + pd.lobe.dz), pd.lobe.rx * sx, pd.lobe.rz * sy, (pd.rot || 0) * 0.5, 0, Math.PI * 2);
-                octx.fill();
-              }
-            }
-
-            // Houses & Trees (from fast groundObstacles cache)
-            for (const o of state.groundObstacles) {
-              if (!o.alive) continue;
-              const ox = toMapX(o.x), oy = toMapY(o.z);
-              if (o.kind === "trunk") {
-                octx.fillStyle = o.style === "pine" ? "rgba(22, 110, 56, 0.90)" : (o.style === "birch" ? "rgba(134, 196, 84, 0.85)" : "rgba(52, 168, 83, 0.85)");
-                octx.beginPath();
-                octx.arc(ox, oy, 1.8, 0, Math.PI * 2);
-                octx.fill();
-              } else if (o.kind === "house") {
-                octx.fillStyle = "rgba(224, 134, 96, 0.9)";
-                octx.fillRect(ox - 0.9, oy - 0.9, 1.8, 1.8);
-              }
             }
 
             // Salvageable Tank Wrecks (glowing gold diamonds on minimap!)
@@ -11480,6 +11635,7 @@
         gameOverOverlay.classList.remove("hidden");
       }
 
+      let _lastDuelHudSig = "";
       function updateDuelHud() {
         if (state.gameType !== "duel") return;
         const isGuest = MP.role === "guest" && MP.connected;
@@ -11489,6 +11645,10 @@
         const oppScore = isGuest ? state.duel.blue : state.duel.red;
         const myPct = (myTank && myTank.alive) ? Math.round((countAliveBlocks(myTank) / Math.max(1, myTank.totalBlocks)) * 100) : 0;
         const oppPct = (oppTank && oppTank.alive) ? Math.round((countAliveBlocks(oppTank) / Math.max(1, oppTank.totalBlocks)) * 100) : 0;
+        const hasCode = !!(state.duel.roomCode && state.duelMode === "friend");
+        const sig = `${isGuest?1:0}|${myScore}|${oppScore}|${myPct}|${oppPct}|${state.duel.oppName}|${state.duel.round}|${state.duel.limit}|${hasCode?state.duel.roomCode:""}`;
+        if (sig === _lastDuelHudSig) return;
+        _lastDuelHudSig = sig;
 
         duelScoreBlue.textContent = String(myScore);
         duelScoreRed.textContent = String(oppScore);
@@ -11497,7 +11657,6 @@
         duelSelfLabel.textContent = isGuest ? "VOUS (J2)" : "VOUS";
         duelOppLabel.textContent = state.duel.oppName.toUpperCase();
         duelRoundLabel.textContent = `Manche ${state.duel.round} • Premier à ${state.duel.limit}`;
-        const hasCode = !!(state.duel.roomCode && state.duelMode === "friend");
         duelRoomBadge.classList.toggle("hidden", !hasCode);
         if (hasCode) duelRoomBadge.textContent = `Salon : ${state.duel.roomCode}`;
       }
@@ -11515,13 +11674,18 @@
         }
       }
 
+      let _lastBRHudSig = "";
       function updateBRHud() {
         if (state.gameType !== "br") return;
+        const z = state.br.zone;
+        const sec = Math.max(0, Math.ceil(z.timer || 0));
+        const hasCode = !!(state.br.roomCode && state.brMode === "multi");
+        const sig = `${state.br.aliveCount}|${state.br.total}|${state.br.kills}|${z.shrinking?1:0}|${z.phase}|${sec}|${hasCode?state.br.roomCode:""}`;
+        if (sig === _lastBRHudSig) return;
+        _lastBRHudSig = sig;
         if (brAliveText) brAliveText.textContent = `${state.br.aliveCount} / ${state.br.total}`;
         if (brKillsText) brKillsText.textContent = String(state.br.kills);
-        const z = state.br.zone;
         if (brZoneText) {
-          const sec = Math.max(0, Math.ceil(z.timer || 0));
           const mm = Math.floor(sec / 60), ss = String(sec % 60).padStart(2, "0");
           if (z.shrinking) {
             brZoneText.textContent = `TEMPÊTE ${z.phase + 1} • ${mm}:${ss}`;
@@ -11534,7 +11698,6 @@
             brZoneText.style.color = "";
           }
         }
-        const hasCode = !!(state.br.roomCode && state.brMode === "multi");
         if (brRoomBadge) {
           brRoomBadge.classList.toggle("hidden", !hasCode);
           if (hasCode) brRoomBadge.textContent = `Salon BR : ${state.br.roomCode}`;
