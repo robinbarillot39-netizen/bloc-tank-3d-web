@@ -165,20 +165,19 @@
       </div>
     </div>
 
-    <!-- Center Armor Integrity Bar (Combat only, wide screens) -->
-    <div id="combatIntegrityStrip" class="hidden items-center gap-2 flex-1 max-w-[130px] xl:max-w-[160px] mx-1 min-w-0">
-      <span class="hidden 2xl:inline text-xs font-medium text-[var(--muted-foreground)] shrink-0">Cubes</span>
-      <div class="flex-1 h-2 rounded-full bg-[var(--background)] border border-[var(--border)] overflow-hidden min-w-[28px]">
+    <!-- Center Armor Integrity Bar (Combat only, extra-wide screens so it never overlaps Score) -->
+    <div id="combatIntegrityStrip" class="hidden items-center gap-1.5 shrink-0 w-[124px] mx-1">
+      <div class="flex-1 h-2 rounded-full bg-[var(--background)] border border-[var(--border)] overflow-hidden min-w-[36px]">
         <div id="hudIntegrityBar" class="h-full rounded-full transition-all duration-150" style="width:100%; background:#14b8a6;"></div>
       </div>
       <span id="hudCubesText" class="text-xs font-mono tabular-nums font-semibold shrink-0 whitespace-nowrap">0/0</span>
     </div>
 
     <!-- Right Controls -->
-    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-      <div id="combatScoreBox" class="hidden text-right leading-tight mr-1 whitespace-nowrap">
+    <div class="flex items-center gap-1.5 shrink-0">
+      <div id="combatScoreBox" class="hidden text-right leading-tight mr-1 shrink-0 whitespace-nowrap">
         <div class="text-xs font-mono font-bold tabular-nums text-[var(--foreground)]"><span id="hudScore">0</span> pts</div>
-        <div class="text-xs font-mono tabular-nums text-[var(--muted-foreground)] hidden md:block">Record : <span id="hudBest">0</span></div>
+        <div class="text-[11px] font-mono tabular-nums text-[var(--muted-foreground)] hidden xl:block">Record : <span id="hudBest">0</span></div>
       </div>
 
       <!-- Zoom Controls (Editor & Combat) -->
@@ -192,36 +191,36 @@
 
       <!-- Camera View Toggle & Dedicated 1st-Person Toggle (Combat only) -->
       <button id="btnCamMode" type="button" title="Changer d'angle de caméra 3D (C)"
-        class="hidden h-8 px-2.5 items-center justify-center gap-1 rounded-md bg-[var(--background)] border border-[var(--border)] text-xs font-semibold text-[var(--foreground)] whitespace-nowrap hover:opacity-85">
+        class="hidden h-8 px-2 items-center justify-center gap-1 rounded-md bg-[var(--background)] border border-[var(--border)] text-xs font-semibold text-[var(--foreground)] whitespace-nowrap hover:opacity-85">
         <span id="camModeLabel">Vue 3D</span>
       </button>
       <button id="btnFpsMode" type="button" title="Activer / quitter la vue première personne (F)"
-        class="hidden h-8 px-2.5 items-center justify-center gap-1 rounded-md border border-[var(--border)] text-xs font-bold whitespace-nowrap ui-tab-off">
+        class="hidden h-8 px-2 items-center justify-center gap-1 rounded-md border border-[var(--border)] text-xs font-bold whitespace-nowrap ui-tab-off">
         <span>1ère Pers.</span>
       </button>
 
-      <!-- Rust WASM Engine + Live FPS Badge -->
+      <!-- Rust WASM Engine + Live FPS Badge (shown on wide screens to prevent crowding) -->
       <span id="rustEngineBadge" title="Moteur physique, terrain et culling compilé en Rust (WebAssembly)"
-        class="hidden sm:inline-flex items-center gap-1 h-8 px-2 rounded-md bg-[var(--background)] border border-[var(--border)] text-[11px] font-mono font-bold text-amber-500 whitespace-nowrap tabular-nums">
+        class="hidden 2xl:inline-flex items-center gap-1 h-8 px-2 rounded-md bg-[var(--background)] border border-[var(--border)] text-[11px] font-mono font-bold text-amber-500 whitespace-nowrap tabular-nums">
         🦀 Rust • -- FPS
       </span>
 
       <!-- Global Leaderboard Button -->
       <button id="btnLeaderboard" type="button" title="Classement général par mode"
-        class="h-8 px-2 sm:px-2.5 inline-flex items-center justify-center gap-1 rounded-md bg-[var(--background)] border border-[var(--border)] text-xs font-bold text-amber-500 whitespace-nowrap hover:border-amber-500">
-        <span>🏆</span><span class="hidden md:inline">Classement</span>
+        class="h-8 px-2 inline-flex items-center justify-center gap-1 rounded-md bg-[var(--background)] border border-[var(--border)] text-xs font-bold text-amber-500 whitespace-nowrap hover:border-amber-500">
+        <span>🏆</span><span class="hidden 2xl:inline">Classement</span>
       </button>
 
       <!-- Email Account & Cloud Save Button -->
       <button id="btnAccount" type="button" title="Compte e-mail & sauvegarde automatique"
-        class="h-8 px-2 sm:px-2.5 inline-flex items-center justify-center gap-1 rounded-md bg-[var(--background)] border border-[var(--border)] text-xs font-bold text-[var(--foreground)] whitespace-nowrap hover:border-[var(--primary)]">
+        class="h-8 px-2 inline-flex items-center justify-center gap-1 rounded-md bg-[var(--background)] border border-[var(--border)] text-xs font-bold text-[var(--foreground)] whitespace-nowrap hover:border-[var(--primary)]">
         <span id="accountDot" class="w-2 h-2 rounded-full bg-slate-400 shrink-0"></span>
-        <span id="accountBtnLabel" class="hidden sm:inline max-w-[84px] truncate">Compte</span>
+        <span id="accountBtnLabel" class="hidden sm:inline max-w-[76px] truncate">Compte</span>
       </button>
 
       <!-- Graphics Quality Toggle (Ultra / Perf) -->
       <button id="btnGraphics" type="button" title="Qualité graphique (Ultra : HDRI, Ombres douces, Réflexions, Volumétrique)"
-        class="hidden sm:inline-flex h-8 px-2 items-center justify-center rounded-md bg-[var(--background)] border border-[var(--border)] text-xs font-bold text-[var(--primary)] whitespace-nowrap hover:opacity-85">
+        class="hidden lg:inline-flex h-8 px-2 items-center justify-center rounded-md bg-[var(--background)] border border-[var(--border)] text-xs font-bold text-[var(--primary)] whitespace-nowrap hover:opacity-85">
         <span id="gfxLabel">Ultra</span>
       </button>
 
@@ -7944,7 +7943,7 @@
         combatStatsStrip.classList.add("hidden");
         combatStatsStrip.classList.remove("sm:flex");
         combatIntegrityStrip.classList.add("hidden");
-        combatIntegrityStrip.classList.remove("lg:flex");
+        combatIntegrityStrip.classList.remove("xl:flex");
         combatScoreBox.classList.add("hidden");
         btnCamMode.classList.add("hidden");
         btnCamMode.classList.remove("inline-flex");
@@ -7980,7 +7979,8 @@
         const ray = isSplit
           ? screenToRay(Math.min(state.mouse.sx, viewW * 0.5), state.mouse.sy, 0, viewW * 0.5, invVpMatP1)
           : screenToRay(state.mouse.sx, state.mouse.sy);
-        const planeY = 2.0 + ((state.player && state.player.gy) || 0);
+        const localP = (MP.role === "guest" && state.player2) ? state.player2 : state.player;
+        const planeY = 2.0 + ((localP && localP.gy) || 0);
         if (Math.abs(ray.dy) > 1e-4) {
           const t = (planeY - ray.oy) / ray.dy;
           if (t > 0) {
@@ -10573,9 +10573,11 @@
             octx.restore();
             octx.restore();
           } else {
-            // 3rd-Person Tactical / Chase aiming line & reticle
-            const pScr = project3DToScreen(p.x, 2.0, p.z);
-            const mScr = project3DToScreen(state.mouse.wx, 2.0, state.mouse.wz);
+            // 3rd-Person Tactical / Chase aiming line & reticle (tracks tank hill elevation!)
+            const aimP = (MP.role === "guest" && state.player2) ? state.player2 : p;
+            const aimY = 2.0 + ((aimP && aimP.gy) || 0);
+            const pScr = project3DToScreen(aimP.x, aimY, aimP.z);
+            const mScr = project3DToScreen(state.mouse.wx, aimY, state.mouse.wz);
             if (pScr && mScr) {
               octx.strokeStyle = activeTheme.aimStroke;
               octx.lineWidth = 1.6;
@@ -10605,8 +10607,9 @@
           for (const e of state.enemies) {
             if (!e.alive || e.kind !== "sniper" || e.aimCharge <= 0.02) continue;
             const fx = -Math.sin(e.aimYaw), fz = -Math.cos(e.aimYaw);
-            const a = project3DToScreen(e.x, 2.2, e.z);
-            const b = project3DToScreen(e.x + fx * 38, 2.2, e.z + fz * 38);
+            const ex2 = e.x + fx * 38, ez2 = e.z + fz * 38;
+            const a = project3DToScreen(e.x, (e.gy || 0) + 2.2, e.z);
+            const b = project3DToScreen(ex2, terrainH(ex2, ez2) + 2.2, ez2);
             if (a && b) {
               octx.strokeStyle = `rgba(239, 68, 68, ${0.4 + e.aimCharge * 0.7})`;
               octx.lineWidth = 1.8 + e.aimCharge * 2.5;
@@ -11412,8 +11415,8 @@
         const isSplit = isConq && state.mpMode === "split";
         combatStatsStrip.classList.toggle("hidden", isTeamMode);
         combatStatsStrip.classList.toggle("sm:flex", !isTeamMode);
-        combatIntegrityStrip.classList.toggle("hidden", isSplit);
-        combatIntegrityStrip.classList.toggle("lg:flex", !isSplit);
+        combatIntegrityStrip.classList.add("hidden");
+        combatIntegrityStrip.classList.toggle("xl:flex", !isSplit);
         combatScoreBox.classList.toggle("hidden", isTeamMode);
         mobileIntegrity.classList.toggle("hidden", isTeamMode);
         bottomHud.classList.toggle("hidden", isSplit);
@@ -11509,7 +11512,7 @@
         combatStatsStrip.classList.add("hidden");
         combatStatsStrip.classList.remove("sm:flex");
         combatIntegrityStrip.classList.add("hidden");
-        combatIntegrityStrip.classList.remove("lg:flex");
+        combatIntegrityStrip.classList.remove("xl:flex");
         combatScoreBox.classList.add("hidden");
         btnCamMode.classList.add("hidden");
         btnCamMode.classList.remove("inline-flex");
