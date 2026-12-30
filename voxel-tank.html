@@ -12295,7 +12295,9 @@
           }
         }, { passive: false });
 
-        window.addEventListener("touchmove", (e) => {
+        zone.addEventListener("touchmove", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
           if (tid === null) return;
           for (let i = 0; i < e.changedTouches.length; i++) {
             if (e.changedTouches[i].identifier === tid) {
@@ -12303,11 +12305,6 @@
               break;
             }
           }
-        }, { passive: true });
-
-        zone.addEventListener("touchmove", (e) => {
-          e.preventDefault();
-          e.stopPropagation();
         }, { passive: false });
 
         const end = (e) => {
@@ -12320,8 +12317,10 @@
           }
           if (!isTidStillActive(e.touches)) resetStick(false);
         };
-        window.addEventListener("touchend", end, { passive: true });
-        window.addEventListener("touchcancel", end, { passive: true });
+        zone.addEventListener("touchend", (e) => { e.stopPropagation(); end(e); }, { passive: true });
+        zone.addEventListener("touchcancel", (e) => { e.stopPropagation(); end(e); }, { passive: true });
+        window.addEventListener("touchend", end, { passive: true, capture: true });
+        window.addEventListener("touchcancel", end, { passive: true, capture: true });
         window.addEventListener("blur", () => resetStick(false));
         document.addEventListener("visibilitychange", () => { if (document.hidden) resetStick(false); });
       }
