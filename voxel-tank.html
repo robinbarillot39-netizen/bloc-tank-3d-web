@@ -2107,6 +2107,33 @@
       const vpMatP1    = new Float32Array(16);
       const invVpMatP1 = new Float32Array(16);
       const vpMatP2    = new Float32Array(16);
+      // Zero-GC 3D View Frustum Culling (6 normalized Gribb-Hartmann planes: a,b,c,d)
+      const frustumPlanes = new Float32Array(24);
+      function extractFrustumPlanes(m) {
+        const setPlane = (idx, a, b, c, d) => {
+          const inv = 1.0 / (Math.hypot(a, b, c) || 1.0);
+          frustumPlanes[idx]     = a * inv;
+          frustumPlanes[idx + 1] = b * inv;
+          frustumPlanes[idx + 2] = c * inv;
+          frustumPlanes[idx + 3] = d * inv;
+        };
+        setPlane(0,  m[3] + m[0], m[7] + m[4], m[11] + m[8],  m[15] + m[12]); // Left
+        setPlane(4,  m[3] - m[0], m[7] - m[4], m[11] - m[8],  m[15] - m[12]); // Right
+        setPlane(8,  m[3] + m[1], m[7] + m[5], m[11] + m[9],  m[15] + m[13]); // Bottom
+        setPlane(12, m[3] - m[1], m[7] - m[5], m[11] - m[9],  m[15] - m[13]); // Top
+        setPlane(16, m[3] + m[2], m[7] + m[6], m[11] + m[10], m[15] + m[14]); // Near
+        setPlane(20, m[3] - m[2], m[7] - m[6], m[11] - m[10], m[15] - m[14]); // Far
+      }
+      function inFrustum(x, y, z, r) {
+        const fp = frustumPlanes;
+        if (fp[0]*x  + fp[1]*y  + fp[2]*z  + fp[3]  < -r) return false;
+        if (fp[4]*x  + fp[5]*y  + fp[6]*z  + fp[7]  < -r) return false;
+        if (fp[8]*x  + fp[9]*y  + fp[10]*z + fp[11] < -r) return false;
+        if (fp[12]*x + fp[13]*y + fp[14]*z + fp[15] < -r) return false;
+        if (fp[16]*x + fp[17]*y + fp[18]*z + fp[19] < -r) return false;
+        if (fp[20]*x + fp[21]*y + fp[22]*z + fp[23] < -r) return false;
+        return true;
+      }
       let activeProjMat = vpMat;
       let activeProjX = 0, activeProjW = 0;
 
@@ -9642,6 +9669,8 @@
         mat4LookAt(viewMat, eye, baseTarget, [0, 1, 0]);
         mat4Mul(vpMat, projMat, viewMat);
         mat4Invert(invVpMat, vpMat);
+        extractFrustumPlanes(vpMat);
+        const eyeX = eye[0], eyeZ = eye[2];
 
         if (state.mode === "editor") {
           updateEditorRayHover();
@@ -9766,24 +9795,27 @@
               }
             }
 
-            // Driveways, city grid streets & countryside highway connectors
+            // Driveways, city grid streets & countryside highway connectors (frustum culled)
             for (const r of EXTRA_ROADS) {
+              const rad = Math.hypot(r.hx, r.hz) + 2.0;
+              if (!inFrustum(r.cx, roadY, r.cz, rad)) continue;
               addOpaque(MESH_CUBE, r.cx, curbY, r.cz, r.hx * 2 + 1.0, 0.04, r.hz * 2 + 1.0, 0, 0, 0, activeTheme.roadCurb, 0, 0.78, 0.65, 0.0);
-            }
-            for (const r of EXTRA_ROADS) {
               addOpaque(MESH_CUBE, r.cx, roadY, r.cz, r.hx * 2, 0.06, r.hz * 2, 0, 0, 0, activeTheme.road, 0, 0.58, 0.68, 4.0);
             }
 
             // Urban Sidewalk Plazas under City Blocks (Conquest & 1v1 Duel)
             const slabCol = isDark > 0.5 ? [0.24, 0.26, 0.30] : [0.68, 0.68, 0.66];
             for (const cb of state.cityBlocks) {
+              if (!inFrustum(cb.x, 0.02, cb.z, Math.hypot(cb.w, cb.d) * 0.55 + 2.0)) continue;
               addOpaque(MESH_CUBE, cb.x, 0.018, cb.z, cb.w, 0.04, cb.d, 0, 0, 0, slabCol, 0, 0.80, 0.55, 0.0);
             }
 
             // Circular European Cobblestone Roundabout / Place des Tours
             const pRad = state.gameType === "conquest" ? 49.0 : (state.gameType === "duel" ? 23.0 : 32.8);
-            addOpaque(MESH_CYL, 0, 0.036, 0, pRad, 0.072, pRad, 0, 0, 0, activeTheme.roadCurb, 0, 0.72, 0.65, 0.0);
-            addOpaque(MESH_CYL, 0, 0.046, 0, pRad - 1.6, 0.082, pRad - 1.6, 0, 0, 0, activeTheme.plaza, 0, 0.58, 0.75, 4.6);
+            if (inFrustum(0, 0.05, 0, pRad + 2.0)) {
+              addOpaque(MESH_CYL, 0, 0.036, 0, pRad, 0.072, pRad, 0, 0, 0, activeTheme.roadCurb, 0, 0.72, 0.65, 0.0);
+              addOpaque(MESH_CYL, 0, 0.046, 0, pRad - 1.6, 0.082, pRad - 1.6, 0, 0, 0, activeTheme.plaza, 0, 0.58, 0.75, 4.6);
+            }
           }
 
           // ---- 3) 17 ORGANIC MIRROR LAKES, VILLAGE PONDS, PIERS, LILY PADS & SCULPTED FOUNTAIN ----
@@ -9793,6 +9825,7 @@
           const woodDark = [0.32, 0.21, 0.11];
           for (const pd of PONDS) {
             if (pd.isFountain) {
+              if (!inFrustum(0, 1.5, 0, Math.max(pd.rx, pd.rz) * 1.3 + 4.0)) continue;
               // Sculpted Circular Stone Fountain in center of the roundabout!
               addOpaque(MESH_CYL, 0, 0.34, 0, pd.rx * 2.18, 0.68, pd.rz * 2.18, 0, 0, 0, activeTheme.roadCurb, 0, 0.68, 0.65, 0.0);
               addReflectDisc(0, 0.63, 0, pd.rx * 1.94, 0.06, pd.rz * 1.94, 0, waterCol, 0.04, 0.65);
@@ -9810,6 +9843,8 @@
                 addTrans(MESH_SPHERE, Math.cos(ja) * jr, jy, Math.sin(ja) * jr, 0.26, 0.26, 0.26, 0, 0, 0, [0.80, 0.95, 1.0], 0.45, 0.06, 0.05, 5.0);
               }
             } else {
+              const pondRad = Math.max(pd.rx, pd.rz) * 1.35 + (pd.lobe ? Math.hypot(pd.lobe.dx, pd.lobe.dz) + Math.max(pd.lobe.rx, pd.lobe.rz) : 0) + 6.0;
+              if (!inFrustum(pd.x, 0.2, pd.z, pondRad)) continue;
               // Natural sandy/pebble shoreline bank + planar-reflective rippling lake!
               addOpaque(MESH_CYL, pd.x, 0.032, pd.z, pd.rx * 2.15, 0.075, pd.rz * 2.15, 0, pd.rot, 0, bankCol, 0, 0.85, 0.75, 0.0);
               addReflectDisc(pd.x, 0.092, pd.z, pd.rx * 2.0, 0.05, pd.rz * 2.0, pd.rot, waterCol, 0.04, 0.74);
@@ -9842,7 +9877,8 @@
           if (state.meadowProps && state.meadowProps.lilyPads) {
             const camX0 = state.camTarget[0], camZ0 = state.camTarget[2];
             for (const lp of state.meadowProps.lilyPads) {
-              if (Math.abs(lp.x - camX0) > 135 || Math.abs(lp.z - camZ0) > 135) continue;
+              if (Math.abs(lp.x - camX0) > 110 || Math.abs(lp.z - camZ0) > 110) continue;
+              if (!inFrustum(lp.x, 0.15, lp.z, lp.s + 1.0)) continue;
               const bob = Math.sin(state.time * 1.8 + lp.phase) * 0.015;
               addOpaque(MESH_CYL, lp.x, 0.125 + bob, lp.z, lp.s, 0.035, lp.s * 0.92, 0, lp.phase, 0, [0.18, 0.48, 0.18], 0, 0.65, 0.25, 2.0);
               if (lp.hasFlower) {
@@ -9864,6 +9900,7 @@
           if (!isBRMap && !isInfMap) {
             const towerRoofCol = [0.34, 0.40, 0.48];
             const emitTower = (tx, tz) => {
+              if (!inFrustum(tx, 3.2, tz, 6.5)) return;
               addOpaque(MESH_CYL,  tx, 2.3, tz, 3.2, 4.6, 3.2, 0, 0, 0, activeTheme.stone, 0, 0.80, 0.80, 0.0);
               addOpaque(MESH_CONE, tx, 5.4, tz, 4.0, 2.0, 4.0, 0, 0, 0, towerRoofCol,      0, 0.68, 0.65, 0.0);
             };
@@ -9876,19 +9913,36 @@
           const camZ = (isFps && ownerTank) ? (ownerTank.z - Math.cos(ownerTank.aimYaw) * 18) : baseTarget[2];
           for (const o of state.obstacles) {
             if (!o.alive) continue;
-            if (Math.abs(o.x - camX) > 190 || Math.abs(o.z - camZ) > 190) continue;
+            if (Math.abs(o.x - camX) > 185 || Math.abs(o.z - camZ) > 185) continue;
             let rgb = o.rgb || activeTheme.stone;
             let em = o.em || 0;
             if (o.flash > 0) { rgb = [1, 1, 1]; em = 0.85; }
             else if (o.hp < o.maxHp && o.kind === "house") rgb = [rgb[0] * 0.82, rgb[1] * 0.82, rgb[2] * 0.82];
 
             if (o.kind === "trunk") {
-              // ORGANIC NON-CUBIC 3D TREES: Sapins (pine), Chênes (oak), Bouleaux (birch)!
+              // ORGANIC NON-CUBIC 3D TREES: Sapins (pine), Chênes (oak), Bouleaux (birch) + Frustum Culling & Distance LOD!
               const gh = terrainH(o.x, o.z) - 0.15;
-              const addOpaque = (m, x, y, z, ...a) => rawAddOpaque(m, x, y + gh, z, ...a);
               const s = o.treeScale || 1.0;
+              if (!inFrustum(o.x, gh + 3.4 * s, o.z, 4.8 * s + 5.5)) continue;
+              const addOpaque = (m, x, y, z, ...a) => rawAddOpaque(m, x, y + gh, z, ...a);
               const lc = o.flash > 0 ? [1, 1, 1] : (o.leafCol || [0.24, 0.56, 0.22]);
               const rot = o.treeRot || 0;
+              const dEye2 = (o.x - eyeX) * (o.x - eyeX) + (o.z - eyeZ) * (o.z - eyeZ);
+              const farTree = dEye2 > 9025; // > 95u: 2-mesh silhouette LOD (saves 65% instances!)
+              if (farTree) {
+                if (o.style === "pine") {
+                  addOpaque(MESH_CYL,  o.x, 1.3 * s, o.z, 0.62 * s, 2.6 * s, 0.62 * s, 0, rot, 0, rgb, em, 0.88, 0.85, 0.0);
+                  addOpaque(MESH_CONE, o.x, 4.4 * s, o.z, 4.0 * s, 5.6 * s, 4.0 * s, 0, rot, 0, lc, em, 0.78, 0.82, 2.0);
+                } else if (o.style === "birch") {
+                  const bark = o.flash > 0 ? [1, 1, 1] : [0.84, 0.83, 0.79];
+                  addOpaque(MESH_CYL,    o.x, 2.10 * s, o.z, 0.44 * s, 4.2 * s, 0.44 * s, 0, rot, 0, bark, em, 0.76, 0.70, 0.0);
+                  addOpaque(MESH_SPHERE, o.x, 4.75 * s, o.z, 3.1 * s, 2.9 * s, 3.1 * s, 0, rot, 0, lc, em, 0.74, 0.82, 2.0);
+                } else {
+                  addOpaque(MESH_CYL,    o.x, 1.55 * s, o.z, 0.85 * s, 3.1 * s, 0.85 * s, 0, rot, 0, rgb, em, 0.88, 0.85, 0.0);
+                  addOpaque(MESH_SPHERE, o.x, 4.10 * s, o.z, 4.4 * s, 3.2 * s, 4.4 * s, 0, rot, 0, lc, em, 0.78, 0.85, 2.0);
+                }
+                continue;
+              }
               const cr = Math.cos(rot), sr = Math.sin(rot);
               if (o.style === "pine") {
                 addOpaque(MESH_CYL,  o.x, 1.3 * s, o.z, 0.62 * s, 2.6 * s, 0.62 * s, 0, rot, 0, rgb, em, 0.88, 0.85, 0.0);
@@ -9916,19 +9970,23 @@
                 addOpaque(MESH_SPHERE, o.x + sr * 0.85 * s, 4.75 * s, o.z - cr * 0.85 * s, 2.4 * s, 1.95 * s, 2.4 * s, 0, 0, 0, [lc[0]*1.14, lc[1]*1.15, lc[2]*1.06], em, 0.74, 0.85, 2.0);
               }
             } else if (o.kind === "window") {
+              if (!inFrustum(o.x, o.y + 0.5, o.z, 3.2)) continue;
               // Warm-lit translucent cottage window glass with recessed timber sill
               addOpaque(MESH_CUBE, o.x, o.y + 0.08, o.z, 1.02, 0.14, 1.02, 0, 0, 0, [0.34, 0.22, 0.13], 0, 0.75, 0.5, 0.0);
               addTrans(MESH_CUBE,  o.x, o.y + 0.52, o.z, 0.92, 0.84, 0.92, 0, 0, 0, rgb, Math.max(0.55, em), 0.08, 0.08, 5.0);
             } else if (o.kind === "barrel") {
               // Smooth cylindrical explosive steel fuel drum + yellow warning stripe!
               const ghO = (state.gameType === "br" || state.gameType === "infinite") ? terrainH(o.x, o.z) : 0;
+              if (!inFrustum(o.x, ghO + 0.85, o.z, 3.0)) continue;
               addOpaque(MESH_CYL, o.x, ghO + 0.82, o.z, 1.02, 1.62, 1.02, 0, 0, 0, rgb, em, 0.26, 0.25, 1.0);
               addOpaque(MESH_CYL, o.x, ghO + 0.92, o.z, 1.06, 0.34, 1.06, 0, 0, 0, [0.98, 0.80, 0.16], 0.22, 0.22, 0.18, 1.0);
             } else if (o.kind === "crate") {
               // Beveled supply chest
               const ghO = (state.gameType === "br" || state.gameType === "infinite") ? terrainH(o.x, o.z) : 0;
+              if (!inFrustum(o.x, ghO + o.y + 0.52, o.z, 3.0)) continue;
               addOpaque(MESH_BEVEL, o.x, ghO + o.y + 0.52, o.z, 1.04, 1.04, 1.04, 0, 0.18, 0, rgb, em, 0.74, 0.65, 0.0);
             } else {
+              if (!inFrustum(o.x, o.y + 0.5, o.z, 4.2)) continue;
               // Smooth continuous cottage plaster/masonry walls (1.01 scale fuses segments seamlessly!)
               addOpaque(MESH_CUBE, o.x, o.y + 0.5, o.z, 1.01, 1.01, 1.01, 0, 0, 0, rgb, em, 0.84, 0.72, 0.0);
             }
@@ -9937,7 +9995,8 @@
           // Real Sloped Triangular Gable Roofs + Ridge Beams + Chimneys on Cottages!
           for (const hs of state.houses) {
             if (!hs.roofAlive) continue;
-            if (Math.abs(hs.cx - camX) > 200 || Math.abs(hs.cz - camZ) > 200) continue;
+            if (Math.abs(hs.cx - camX) > 195 || Math.abs(hs.cz - camZ) > 195) continue;
+            if (!inFrustum(hs.cx, hs.wallH + 1.2, hs.cz, Math.max(hs.w, hs.d) * 0.8 + 6.5)) continue;
             const rotY = hs.ridgeZ ? 0 : Math.PI * 0.5;
             const spanX = (hs.ridgeZ ? hs.w : hs.d) + 0.95;
             const spanZ = (hs.ridgeZ ? hs.d : hs.w) + 0.85;
@@ -9953,39 +10012,51 @@
           if (state.meadowProps) {
             const { grassField, bushes, boulders, streetlamps } = state.meadowProps;
 
-            // Organic rounded garden bushes
+            // Organic rounded garden bushes (frustum culled + distance LOD)
             for (const bu of bushes) {
-              if (Math.abs(bu.x - camX) > 125 || Math.abs(bu.z - camZ) > 125) continue;
+              if (Math.abs(bu.x - camX) > 110 || Math.abs(bu.z - camZ) > 110) continue;
               const gh = terrainH(bu.x, bu.z);
+              if (!inFrustum(bu.x, gh + bu.s * 0.5, bu.z, bu.s * 1.6 + 2.0)) continue;
               const addOpaque = (m, x, y, z, ...a) => rawAddOpaque(m, x, y + gh, z, ...a);
               addOpaque(MESH_SPHERE, bu.x, bu.s * 0.42, bu.z, bu.s * 1.45, bu.s * 0.95, bu.s * 1.35, 0, 0, 0, bu.col, 0, 0.80, 0.82, 2.0);
-              addOpaque(MESH_SPHERE, bu.x + bu.s * 0.45, bu.s * 0.34, bu.z + bu.s * 0.32, bu.s * 1.0, bu.s * 0.76, bu.s * 1.0, 0, 0, 0, [bu.col[0]*1.1, bu.col[1]*1.1, bu.col[2]*1.05], 0, 0.80, 0.82, 2.0);
+              const dEye2 = (bu.x - eyeX) * (bu.x - eyeX) + (bu.z - eyeZ) * (bu.z - eyeZ);
+              if (dEye2 < 4225) { // < 65u: second foliage lobe
+                addOpaque(MESH_SPHERE, bu.x + bu.s * 0.45, bu.s * 0.34, bu.z + bu.s * 0.32, bu.s * 1.0, bu.s * 0.76, bu.s * 1.0, 0, 0, 0, [bu.col[0]*1.1, bu.col[1]*1.1, bu.col[2]*1.05], 0, 0.80, 0.82, 2.0);
+              }
             }
 
-            // Smooth rounded mossy / desert sandstone boulders
+            // Smooth rounded mossy / desert sandstone boulders (frustum culled)
             for (const bo of boulders) {
-              if (Math.abs(bo.x - camX) > 145 || Math.abs(bo.z - camZ) > 145) continue;
+              if (Math.abs(bo.x - camX) > 130 || Math.abs(bo.z - camZ) > 130) continue;
               const gh = terrainH(bo.x, bo.z);
+              if (!inFrustum(bo.x, gh + bo.sy * 0.35, bo.z, Math.max(bo.sx, bo.sz) + 2.5)) continue;
               const addOpaque = (m, x, y, z, ...a) => rawAddOpaque(m, x, y + gh, z, ...a);
               const s = bo.shade;
               const bCol = bo.col || [s, s * 0.98, s * 0.92];
               addOpaque(MESH_SPHERE, bo.x, bo.sy * 0.35, bo.z, bo.sx, bo.sy, bo.sz, 0.15, bo.rot, 0.1, bCol, 0, 0.84, 0.90, 0.0);
             }
 
-            // Graceful European Wrought-Iron Roadside Streetlamps!
+            // Graceful European Wrought-Iron Roadside Streetlamps! (frustum culled + distance LOD)
             const poleCol = [0.16, 0.18, 0.21];
             const lampGlow = isDark > 0.5 ? [1.0, 0.86, 0.50] : [1.0, 0.96, 0.82];
             const lampEm = isDark > 0.5 ? 0.98 : 0.45;
             for (const sl of streetlamps) {
-              if (Math.abs(sl.x - camX) > 130 || Math.abs(sl.z - camZ) > 130) continue;
+              if (Math.abs(sl.x - camX) > 115 || Math.abs(sl.z - camZ) > 115) continue;
               const gh = terrainH(sl.x, sl.z);
+              if (!inFrustum(sl.x, gh + 2.8, sl.z, 4.5)) continue;
               const addOpaque = (m, x, y, z, ...a) => rawAddOpaque(m, x, y + gh, z, ...a);
-              addOpaque(MESH_CYL, sl.x, 0.25, sl.z, 0.48, 0.5, 0.48, 0, 0, 0, poleCol, 0, 0.40, 0.3, 1.0);
-              addOpaque(MESH_CYL, sl.x, 2.75, sl.z, 0.18, 5.1, 0.18, 0, 0, 0, poleCol, 0, 0.35, 0.2, 1.0);
+              const dEye2 = (sl.x - eyeX) * (sl.x - eyeX) + (sl.z - eyeZ) * (sl.z - eyeZ);
               const ax = -Math.sin(sl.yaw) * 0.65, az = -Math.cos(sl.yaw) * 0.65;
-              addOpaque(MESH_CYL, sl.x + ax * 0.5, 5.15, sl.z + az * 0.5, 0.11, 1.25, 0.11, Math.PI * 0.5, sl.yaw, 0, poleCol, 0, 0.35, 0.2, 1.0);
-              addOpaque(MESH_CONE, sl.x + ax, 5.26, sl.z + az, 0.72, 0.28, 0.72, 0, 0, 0, poleCol, 0, 0.35, 0.2, 1.0);
-              addOpaque(MESH_SPHERE, sl.x + ax, 4.92, sl.z + az, 0.52, 0.58, 0.52, 0, 0, 0, lampGlow, lampEm, 0.12, 0.05, 1.0);
+              if (dEye2 > 5625) { // > 75u: simplified pole + bulb LOD
+                addOpaque(MESH_CYL, sl.x, 2.75, sl.z, 0.18, 5.1, 0.18, 0, 0, 0, poleCol, 0, 0.35, 0.2, 1.0);
+                addOpaque(MESH_SPHERE, sl.x + ax, 4.92, sl.z + az, 0.52, 0.58, 0.52, 0, 0, 0, lampGlow, lampEm, 0.12, 0.05, 1.0);
+              } else {
+                addOpaque(MESH_CYL, sl.x, 0.25, sl.z, 0.48, 0.5, 0.48, 0, 0, 0, poleCol, 0, 0.40, 0.3, 1.0);
+                addOpaque(MESH_CYL, sl.x, 2.75, sl.z, 0.18, 5.1, 0.18, 0, 0, 0, poleCol, 0, 0.35, 0.2, 1.0);
+                addOpaque(MESH_CYL, sl.x + ax * 0.5, 5.15, sl.z + az * 0.5, 0.11, 1.25, 0.11, Math.PI * 0.5, sl.yaw, 0, poleCol, 0, 0.35, 0.2, 1.0);
+                addOpaque(MESH_CONE, sl.x + ax, 5.26, sl.z + az, 0.72, 0.28, 0.72, 0, 0, 0, poleCol, 0, 0.35, 0.2, 1.0);
+                addOpaque(MESH_SPHERE, sl.x + ax, 4.92, sl.z + az, 0.52, 0.58, 0.52, 0, 0, 0, lampGlow, lampEm, 0.12, 0.05, 1.0);
+              }
             }
 
             // Lush 3D Wind-Swaying Meadow Grass Tufts & Wildflowers (Rust WASM zero-GC culling!)
@@ -10003,9 +10074,10 @@
                 if (Math.abs(dx) > grassRange || Math.abs(dz) > grassRange) continue;
                 const d = Math.hypot(dx, dz);
                 if (d > grassRange) continue;
+                const gy = terrainH(g.x, g.z);
+                if (!inFrustum(g.x, gy + 0.5, g.z, 2.2)) continue;
                 const fade = d > grassFadeStart ? (1.0 - (d - grassFadeStart) / (grassRange - grassFadeStart)) : 1.0;
                 if (fade <= 0.05) continue;
-                const gy = terrainH(g.x, g.z);
                 pushInst(grassBatch, g.x, gy, g.z, g.sx * fade, g.sy * fade, g.sx * fade, 0, g.rot, 0, g.col[0] * grassMult, g.col[1] * grassMult, g.col[2] * grassMult, 0, 0.74, 0.0, 7.0);
                 if (g.isFlower && d < 52) {
                   addOpaque(MESH_SPHERE, g.x, gy + g.sy * 0.85 * fade, g.z, 0.22 * fade, 0.16 * fade, 0.22 * fade, 0, 0, 0, g.flowerCol, isDark > 0.5 ? 0.2 : 0.05, 0.55, 0.0, 2.0);
@@ -10018,7 +10090,9 @@
           if (state.gameType === "conquest" || state.gameType === "duel" || state.gameType === "br") {
             const winEm = isDark > 0.5 ? 0.75 : 0.25;
             for (const b of state.buildings) {
-              if (Math.abs(b.x - camX) > 360 || Math.abs(b.z - camZ) > 360) continue;
+              if (Math.abs(b.x - camX) > 350 || Math.abs(b.z - camZ) > 350) continue;
+              const bRad = Math.max(b.w, b.d, b.h) * 0.75 + 14.0;
+              if (!inFrustum(b.x, b.h * 0.5, b.z, bRad)) continue;
               if (!b.alive) {
                 const ghDead = state.gameType === "br" ? terrainH(b.x, b.z) : 0;
                 addOpaque(MESH_SPHERE, b.x, ghDead + 0.45, b.z, b.w * 0.88, 1.1, b.d * 0.88, 0, 0.2, 0, [0.58, 0.48, 0.36], 0, 0.92, 0.85, 0.0);
@@ -10028,6 +10102,8 @@
               const col = b.flash > 0 ? [1, 1, 1] : [b.col[0] * dmgDim, b.col[1] * dmgDim, b.col[2] * dmgDim];
               const baseCol = b.flash > 0 ? [1, 1, 1] : [col[0] * 0.76, col[1] * 0.76, col[2] * 0.76];
               const em = b.flash > 0 ? 0.6 : 0;
+              const dEye2 = (b.x - eyeX) * (b.x - eyeX) + (b.z - eyeZ) * (b.z - eyeZ);
+              const farBld = dEye2 > 21025; // > 145u: skip window-band detail strips
 
               if (b.tier === "rock") {
                 // Sculpted Organic Desert Sandstone Rock Formation / Mesa Outcrop firmly anchored in dune slopes
@@ -10044,8 +10120,10 @@
                 const cr = Math.cos(rot), sr = Math.sin(rot);
                 const capCol = b.flash > 0 ? [1, 1, 1] : (b.roofCol || [col[0] * 1.12, col[1] * 1.06, col[2] * 0.96]);
                 addOpaque(MESH_BEVEL, b.x, ghR + b.h * 0.34, b.z, b.w * 1.05, b.h * 0.85, b.d * 1.02, 0.04, rot, -0.04, col, em, 0.90, 0.85, 0.0);
-                addOpaque(MESH_SPHERE, b.x + cr * b.w * 0.26, ghR + b.h * 0.26, b.z + sr * b.d * 0.24, b.w * 0.82, b.h * 0.72, b.d * 0.78, 0.10, rot + 0.9, -0.06, baseCol, em, 0.92, 0.88, 0.0);
-                addOpaque(MESH_BEVEL, b.x - cr * b.w * 0.22, ghR + b.h * 0.44, b.z - sr * b.d * 0.20, b.w * 0.70, b.h * 0.74, b.d * 0.68, -0.08, rot - 0.65, 0.08, capCol, em, 0.88, 0.84, 0.0);
+                if (!farBld) {
+                  addOpaque(MESH_SPHERE, b.x + cr * b.w * 0.26, ghR + b.h * 0.26, b.z + sr * b.d * 0.24, b.w * 0.82, b.h * 0.72, b.d * 0.78, 0.10, rot + 0.9, -0.06, baseCol, em, 0.92, 0.88, 0.0);
+                  addOpaque(MESH_BEVEL, b.x - cr * b.w * 0.22, ghR + b.h * 0.44, b.z - sr * b.d * 0.20, b.w * 0.70, b.h * 0.74, b.d * 0.68, -0.08, rot - 0.65, 0.08, capCol, em, 0.88, 0.84, 0.0);
+                }
                 if (b.hasSpire) {
                   addOpaque(MESH_CONE, b.x + sr * b.w * 0.10, ghR + b.h * 0.86, b.z - cr * b.d * 0.08, b.w * 0.58, b.h * 0.86, b.d * 0.56, 0.05, rot + 0.4, 0.04, capCol, em, 0.88, 0.88, 0.0);
                 }
@@ -10058,10 +10136,12 @@
                 if (topH > 1.5) {
                   addOpaque(MESH_CUBE, b.x, podH + mainH + topH * 0.5, b.z, b.w * 0.72, topH, b.d * 0.72, 0, 0, 0, [col[0]*1.08, col[1]*1.08, col[2]*1.10], em, 0.24, 0.22, 1.0);
                 }
-                const floors = Math.min(7, Math.max(3, Math.floor(mainH / 4.2)));
-                for (let f = 0; f < floors; f++) {
-                  const wy = podH + (f + 0.5) * (mainH / floors);
-                  addOpaque(MESH_CUBE, b.x, wy, b.z, b.w + 0.44, 1.15, b.d + 0.44, 0, 0, 0, b.accentCol, winEm, 0.12, 0.08, 1.0);
+                if (!farBld) {
+                  const floors = Math.min(7, Math.max(3, Math.floor(mainH / 4.2)));
+                  for (let f = 0; f < floors; f++) {
+                    const wy = podH + (f + 0.5) * (mainH / floors);
+                    addOpaque(MESH_CUBE, b.x, wy, b.z, b.w + 0.44, 1.15, b.d + 0.44, 0, 0, 0, b.accentCol, winEm, 0.12, 0.08, 1.0);
+                  }
                 }
                 addOpaque(MESH_CUBE, b.x, b.h + 0.35, b.z, b.w * 0.76, 0.7, b.d * 0.76, 0, 0, 0, b.roofCol, 0, 0.6, 0.4, 0.0);
                 if (b.hasSpire) {
@@ -10070,16 +10150,20 @@
                 }
               } else if (b.tier === "midrise") {
                 addOpaque(MESH_CUBE, b.x, b.h * 0.5, b.z, b.w, b.h, b.d, 0, 0, 0, col, em, 0.72, 0.52, 0.0);
-                const floors = Math.min(4, Math.max(2, Math.floor(b.h / 4.0)));
-                for (let f = 0; f < floors; f++) {
-                  const wy = 2.6 + f * ((b.h - 3.6) / floors);
-                  addOpaque(MESH_CUBE, b.x, wy, b.z, b.w + 0.42, 1.05, b.d + 0.42, 0, 0, 0, b.accentCol, winEm, 0.18, 0.1, 1.0);
+                if (!farBld) {
+                  const floors = Math.min(4, Math.max(2, Math.floor(b.h / 4.0)));
+                  for (let f = 0; f < floors; f++) {
+                    const wy = 2.6 + f * ((b.h - 3.6) / floors);
+                    addOpaque(MESH_CUBE, b.x, wy, b.z, b.w + 0.42, 1.05, b.d + 0.42, 0, 0, 0, b.accentCol, winEm, 0.18, 0.1, 1.0);
+                  }
                 }
                 addOpaque(MESH_CUBE, b.x, b.h + 0.3, b.z, b.w + 0.5, 0.6, b.d + 0.5, 0, 0, 0, b.roofCol, 0, 0.72, 0.5, 0.0);
                 addOpaque(MESH_CUBE, b.x + b.w * 0.18, b.h + 1.3, b.z - b.d * 0.15, b.w * 0.32, 1.6, b.d * 0.32, 0, 0, 0, baseCol, 0, 0.7, 0.4, 0.0);
               } else {
                 addOpaque(MESH_CUBE, b.x, b.h * 0.5, b.z, b.w, b.h, b.d, 0, 0, 0, col, em, 0.80, 0.60, 0.0);
-                addOpaque(MESH_CUBE, b.x, b.h * 0.52, b.z, b.w + 0.38, 1.1, b.d + 0.38, 0, 0, 0, b.accentCol, winEm, 0.2, 0.1, 1.0);
+                if (!farBld) {
+                  addOpaque(MESH_CUBE, b.x, b.h * 0.52, b.z, b.w + 0.38, 1.1, b.d + 0.38, 0, 0, 0, b.accentCol, winEm, 0.2, 0.1, 1.0);
+                }
                 if (b.hasPitched) {
                   addOpaque(MESH_ROOF, b.x, b.h + 1.5, b.z, b.w + 0.9, 3.0, b.d + 0.9, 0, b.w > b.d ? Math.PI * 0.5 : 0, 0, b.roofCol, 0, 0.72, 0.75, 0.0);
                 } else {
@@ -10100,6 +10184,7 @@
                 const sz = zn.z + Math.sin(a) * zn.r;
                 if (Math.abs(sx - camX) > 220 || Math.abs(sz - camZ) > 220) continue;
                 const ghZ = terrainH(sx, sz);
+                if (!inFrustum(sx, ghZ + 11.0, sz, segW * 0.65 + 14.0)) continue;
                 addTrans(MESH_CUBE, sx, ghZ + 11.0, sz, 0.7, 24.0, segW, 0, -a, 0, [0.96, 0.38 + pulse * 0.12, 0.12], 0.58 + pulse * 0.14, 0.2, 0.05, 5.0);
               }
             }
@@ -10107,7 +10192,7 @@
             if (state.gameType === "conquest") {
               // Blue & Red Team Forward HQ Concrete Staging Pads + Perimeter Markers + Banners
               for (const [hqX, col] of [[-445, [0.16, 0.48, 0.98]], [445, [0.95, 0.24, 0.22]]]) {
-                if (Math.abs(hqX - camX) > 300) continue;
+                if (Math.abs(hqX - camX) > 300 || !inFrustum(hqX, 4.0, 0, 26.0)) continue;
                 addOpaque(MESH_CYL, hqX, 0.06, 0, 40, 0.09, 40, 0, 0, 0, [0.34, 0.36, 0.39], 0, 0.78, 0.35, 0.0);
                 for (let k = 0; k < 12; k++) {
                   const a = (k / 12) * Math.PI * 2;
@@ -10123,10 +10208,11 @@
               const pulse = 0.5 + 0.5 * Math.sin(state.time * 6.0);
               for (const cp of state.capturePoints) {
                 if (Math.abs(cp.x - camX) > 320 || Math.abs(cp.z - camZ) > 320) continue;
+                const gh = terrainH(cp.x, cp.z);
+                if (!inFrustum(cp.x, gh + 8.0, cp.z, cp.radius + 12.0)) continue;
                 const col = cp.contested
                   ? [1.0, 0.68, 0.12]
                   : (cp.owner === "blue" ? [0.18, 0.52, 1.0] : (cp.owner === "red" ? [0.96, 0.24, 0.22] : [0.84, 0.88, 0.92]));
-                const gh = terrainH(cp.x, cp.z);
                 addTrans(MESH_CYL, cp.x, gh + 0.12, cp.z, cp.radius * 2, 0.08, cp.radius * 2, 0, 0, 0, col, 0.35 + (cp.contested ? pulse * 0.45 : 0.15), 0.15, 0.05, 5.0);
                 for (let k = 0; k < 12; k++) {
                   const a = (k / 12) * Math.PI * 2 + state.time * 0.2;
@@ -10146,13 +10232,18 @@
           }
 
           // ---- 7) SCULPTED NON-CUBIC TANKS, SMOKING WRECKS (INFINITE SALVAGE), DEBRIS, PICKUPS & SHELLS ----
-          for (const t of getAllTanks()) if (t.alive) emitTankCubes(t, false);
+          for (const t of getAllTanks()) {
+            if (!t.alive) continue;
+            if (t !== ownerTank && !inFrustum(t.x, (t.gy || 0) + 2.0, t.z, (t.radius || 3.5) + 7.5)) continue;
+            emitTankCubes(t, false);
+          }
 
           // Charred 3D Tank Carcasses with Glowing Salvageable Cannons & Blocks on top!
           if (state.wrecks && state.wrecks.length > 0) {
             for (const w of state.wrecks) {
               if (Math.abs(w.x - camX) > 165 || Math.abs(w.z - camZ) > 165) continue;
               const wy = (w.gy || 0);
+              if (!inFrustum(w.x, wy + 1.5, w.z, 7.5)) continue;
               const cy = Math.cos(w.yaw), sy = Math.sin(w.yaw);
               // Charred darkened hull skeleton resting on the forest floor
               for (const cb of w.carcass) {
@@ -10189,12 +10280,14 @@
           }
 
           for (const d of state.debris) {
+            if (!inFrustum(d.x, d.y, d.z, d.size + 1.5)) continue;
             const sc = d.size * Math.min(1, d.life * 1.4);
             addOpaque(d.meshId !== undefined ? d.meshId : MESH_BEVEL, d.x, d.y, d.z, sc, sc, sc, d.rx, d.ry, d.rz, d.rgb, 0, 0.55, 0.45, 0.0);
           }
 
           // Floating Glowing Energy Sphere Pickups
           for (const pk of state.pickups) {
+            if (!inFrustum(pk.x, pk.y, pk.z, 2.2)) continue;
             const bob = Math.sin(pk.phase) * 0.32;
             const rgb = pk.kind === "repair" ? [0.12, 0.92, 0.58] : [1.0, 0.84, 0.16];
             addOpaque(MESH_SPHERE, pk.x, pk.y + bob, pk.z, 0.52, 0.52, 0.52, 0, pk.phase, 0, rgb, 0.88, 0.1, 0.1, 1.0);
@@ -10203,6 +10296,7 @@
 
           // Aerodynamic Pointed Cannon Shells & Cylindrical Plasma Laser Bolts!
           for (const pr of state.projectiles) {
+            if (!inFrustum(pr.x, pr.y, pr.z, 2.5)) continue;
             const ang = Math.atan2(-pr.vx, -pr.vz);
             if (pr.isLaser) {
               addOpaque(MESH_CYL, pr.x, pr.y, pr.z, 0.28, 1.55, 0.28, -Math.PI * 0.5, ang, 0, pr.rgb, 0.98, 0.1, 0.0, 1.0);
@@ -10217,6 +10311,7 @@
           for (const pt of state.particles) {
             const frac = Math.max(0.12, pt.life / pt.maxLife);
             const sc = pt.size * (pt.gravity < 0 ? (1.55 - frac * 0.55) : frac) * 1.15;
+            if (!inFrustum(pt.x, pt.y, pt.z, sc + 1.5)) continue;
             addTrans(MESH_SPHERE, pt.x, pt.y, pt.z, sc, sc, sc, 0, 0, 0, pt.rgb, pt.emissive || 0.25, 0.65, 0.18, 5.0);
           }
         }
@@ -10261,7 +10356,7 @@
         mat4Mul(reflVpMat, projMat, reflViewMat);
         mat4Invert(reflInvVpMat, reflVpMat);
 
-        if (isUltra) {
+        if (isUltra && reflWaterBatch.count > 0) {
           gl.bindFramebuffer(gl.FRAMEBUFFER, fboRefl.fbo);
           gl.viewport(0, 0, REFL_RES, REFL_RES);
           gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
