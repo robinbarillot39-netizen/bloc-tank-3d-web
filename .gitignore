@@ -1,0 +1,15 @@
+# Rust / WASM build artifacts
+target/
+**/*.rs.bk
+
+# Secrets & local environment
+.env
+.env.*
+*.key
+*.pem
+*.tsv
+*.log
+
+# OS / Editor
+.DS_Store
+Thumbs.db

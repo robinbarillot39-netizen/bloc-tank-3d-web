@@ -1,0 +1,52 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare static site & inject BACKEND_URL secret
+        env:
+          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+        run: |
+          mkdir -p _site
+          cp index.html voxel-tank.html _site/
+          if [ -n "$BACKEND_URL" ]; then
+            python3 -c '
+          import os, pathlib
+          p = pathlib.Path("_site/voxel-tank.html")
+          url = os.environ["BACKEND_URL"].strip().rstrip("/")
+          p.write_text(p.read_text().replace("__BACKEND_URL__", url))
+          '
+          fi
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
