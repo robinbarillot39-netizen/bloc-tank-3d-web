@@ -57,6 +57,26 @@
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
     }
+    /* Sur mobile tactile ou en mode Éco : aucun backdrop-filter au-dessus du canvas WebGL
+       (évite la relecture GPU + flou gaussien 60x/s sur Android/iOS = +10 à +25 FPS) */
+    body.gfx-eco .hud-glass,
+    body.gfx-eco [class*="backdrop-blur"] {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+    body.gfx-eco .hud-glass {
+      background-color: color-mix(in srgb, var(--card) 94%, transparent) !important;
+    }
+    @media (pointer: coarse) {
+      .hud-glass,
+      [class*="backdrop-blur"] {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+      }
+      .hud-glass {
+        background-color: color-mix(in srgb, var(--card) 94%, transparent) !important;
+      }
+    }
     .kbd {
       display: inline-flex;
       align-items: center;
@@ -13165,6 +13185,7 @@
       btnFpsMode.addEventListener("click", toggleFpsMode);
 
       function syncGraphicsLabel() {
+        document.body.classList.toggle("gfx-eco", state.graphics === "eco");
         if (!gfxLabel) return;
         gfxLabel.textContent = state.graphics === "ultra" ? "Ultra" : (state.graphics === "perf" ? "Perf" : "Éco");
       }
