@@ -2219,8 +2219,18 @@
         return out;
       }
 
-      const gl = glCanvas.getContext("webgl2", { antialias: true, alpha: false })
-              || glCanvas.getContext("webgl",  { antialias: true, alpha: false });
+      const isTouchMobile = (("ontouchstart" in window) || (navigator.maxTouchPoints > 0)) && Math.min(window.screen.width || 999, window.screen.height || 999) <= 920;
+      const isLowEndDevice = isTouchMobile
+        || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4)
+        || (navigator.deviceMemory && navigator.deviceMemory <= 4);
+      const glOpts = {
+        antialias: !isLowEndDevice,
+        alpha: false,
+        powerPreference: "high-performance",
+        preserveDrawingBuffer: false,
+      };
+      const gl = glCanvas.getContext("webgl2", glOpts)
+              || glCanvas.getContext("webgl",  glOpts);
       const isWebGL2 = (typeof WebGL2RenderingContext !== "undefined") && (gl instanceof WebGL2RenderingContext);
       const instExt = (!isWebGL2 && gl) ? gl.getExtension("ANGLE_instanced_arrays") : null;
       const useInstancing = isWebGL2 || !!instExt;
@@ -2491,6 +2501,7 @@
         uniform float uClipY;
         uniform float uUseShadows;
         uniform float uUseRefl;
+        uniform float uLowQuality;
         uniform sampler2D uShadowTex;
         uniform sampler2D uReflTex;
         ${GLSL_HDRI_NOISE}
@@ -2565,6 +2576,7 @@
           float bumpAmp   = vMat.y;
           float mType     = vMat.z;
           bool isGrassBlade = (mType > 6.5 && mType < 7.5);
+          bool lowQ = (uLowQuality > 0.5);
 
           vec3 N0 = normalize(vNorm);
           if (isGrassBlade && !gl_FrontFacing) N0 = -N0;
@@ -2573,11 +2585,11 @@
           vec3 V = toCam / max(dist, 0.0001);
           vec3 L = normalize(uSunDir);
 
-          // 1) Distance-Culled & Plane-Optimized Analytical Bump Mapping (skip in reflection pass & far distance!)
-          float bumpFade = (uClipY > -50.0) ? 0.0 : (1.0 - smoothstep(55.0, 92.0, dist));
-          float hC = (bumpFade > 0.01 || mType < 5.5) ? evalBumpHeight(vWorldPos, mType) : 0.5;
+          // 1) Distance-Culled & Plane-Optimized Analytical Bump Mapping (skip in Eco/Mobile, reflection pass & far distance!)
+          float bumpFade = (lowQ || uClipY > -50.0) ? 0.0 : (1.0 - smoothstep(55.0, 92.0, dist));
+          float hC = (!lowQ && (bumpFade > 0.01 || mType < 5.5)) ? evalBumpHeight(vWorldPos, mType) : 0.5;
           vec3 N = N0;
-          if (bumpAmp * bumpFade > 0.01 && !isGrassBlade) {
+          if (!lowQ && bumpAmp * bumpFade > 0.01 && !isGrassBlade) {
             float eps = (mType > 0.5 && mType < 1.5) ? 0.04 : ((mType > 3.5 && mType < 4.9) ? 0.09 : 0.14);
             float hX = evalBumpHeight(vWorldPos + vec3(eps, 0.0, 0.0), mType);
             float hZ = evalBumpHeight(vWorldPos + vec3(0.0, 0.0, eps), mType);
@@ -2597,9 +2609,9 @@
 
           if (mType > 7.5) {
             // Sunlit Rolling Desert Sand Dunes: wind ripples, warm ochre crests & sandstone flanks
-            float macro = fbm2(vWorldPos.xz * 0.022);
-            float med   = fbm2(vWorldPos.xz * 0.11 + vec2(4.7, 9.1));
-            float micro = vnoise2(vWorldPos.xz * 4.2);
+            float macro = lowQ ? vnoise2(vWorldPos.xz * 0.03) : fbm2(vWorldPos.xz * 0.022);
+            float med   = lowQ ? macro : fbm2(vWorldPos.xz * 0.11 + vec2(4.7, 9.1));
+            float micro = lowQ ? 0.5 : vnoise2(vWorldPos.xz * 4.2);
             float ripple = sin(dot(vWorldPos.xz, vec2(1.45, 0.92)) + med * 4.0) * 0.5 + 0.5;
             vec3 goldSand  = albedo * vec3(1.16, 1.06, 0.84);
             vec3 warmOchre = albedo * vec3(1.08, 0.80, 0.56);
@@ -2618,9 +2630,9 @@
             rough = mix(0.92, 0.68, h);
           } else if (mType > 2.5 && mType < 3.5) {
             // Seamless multi-scale European countryside meadow grass
-            float macro = fbm2(vWorldPos.xz * 0.025);
-            float med   = fbm2(vWorldPos.xz * 0.13 + vec2(8.3, 2.7));
-            float micro = vnoise2(vWorldPos.xz * 3.1);
+            float macro = lowQ ? vnoise2(vWorldPos.xz * 0.035) : fbm2(vWorldPos.xz * 0.025);
+            float med   = lowQ ? macro : fbm2(vWorldPos.xz * 0.13 + vec2(8.3, 2.7));
+            float micro = lowQ ? 0.5 : vnoise2(vWorldPos.xz * 3.1);
             vec3 lush  = albedo * vec3(0.86, 1.08, 0.78);
             vec3 warm  = albedo * vec3(1.22, 1.04, 0.62);
             vec3 shade = albedo * vec3(0.66, 0.80, 0.62);
@@ -2648,17 +2660,16 @@
             // European Radial Cobblestone Roundabout Plaza
             float stoneVar = vnoise2(floor(vWorldPos.xz * 1.4));
             albedo *= (0.74 + stoneVar * 0.36) * (0.68 + 0.40 * hC);
-            float wet = smoothstep(0.60, 0.80, fbm2(vWorldPos.xz * 0.12 + vec2(1.4, 5.2)));
+            float wet = lowQ ? 0.0 : smoothstep(0.60, 0.80, fbm2(vWorldPos.xz * 0.12 + vec2(1.4, 5.2)));
             albedo *= (1.0 - wet * 0.30);
             rough = mix(0.64, 0.12, wet);
           } else if (mType > 3.5 && mType < 4.3) {
             // HYPER-REALISTIC WEATHERED ASPHALT ROAD SHADER
             vec2 p = vWorldPos.xz;
-            float macroWear = fbm2(p * 0.07);
+            float macroWear = lowQ ? 0.5 : fbm2(p * 0.07);
             float fineGrain = vnoise2(p * 9.5);
-            float pebble    = vnoise2(p * 24.0);
-            float crackN    = abs(fbm2(p * 0.28 + vec2(3.1, 7.4)) - 0.5);
-            float crackDark = smoothstep(0.0, 0.038, crackN);
+            float pebble    = lowQ ? 0.5 : vnoise2(p * 24.0);
+            float crackDark = lowQ ? 1.0 : smoothstep(0.0, 0.038, abs(fbm2(p * 0.28 + vec2(3.1, 7.4)) - 0.5));
 
             albedo *= (0.76 + macroWear * 0.30 + (fineGrain - 0.5) * 0.20 + (pebble - 0.5) * 0.10);
             albedo *= (0.58 + 0.42 * crackDark);
@@ -2714,7 +2725,7 @@
               if (abs(abs(lz) - 4.35) < 0.12) paintMask = max(paintMask, 0.72);
             }
 
-            float wet = smoothstep(0.58, 0.80, fbm2(p * 0.085 + vec2(4.2, 1.7)));
+            float wet = lowQ ? 0.0 : smoothstep(0.58, 0.80, fbm2(p * 0.085 + vec2(4.2, 1.7)));
             albedo = mix(albedo, paintCol, paintMask * paintWear * 0.88);
             albedo *= (1.0 - wet * 0.34);
             rough = mix(clamp(baseRough - tire * 0.16, 0.34, 0.84), 0.09, wet);
@@ -3341,6 +3352,7 @@
         uClipY: gl.getUniformLocation(progPBR, "uClipY"),
         uUseShadows: gl.getUniformLocation(progPBR, "uUseShadows"),
         uUseRefl: gl.getUniformLocation(progPBR, "uUseRefl"),
+        uLowQuality: gl.getUniformLocation(progPBR, "uLowQuality"),
         uShadowTex: gl.getUniformLocation(progPBR, "uShadowTex"),
         uReflTex: gl.getUniformLocation(progPBR, "uReflTex"),
       };
@@ -3605,7 +3617,7 @@
         infMode: "solo",      // solo | multi
         playerTeam: "blue",   // blue | red
         difficulty: "normal",
-        graphics: "ultra", // ultra | perf
+        graphics: isLowEndDevice ? "eco" : "ultra", // ultra | perf | eco
         camMode: "tactical", // tactical | chase | fps
         wave: 1,
         score: 0,
@@ -5532,7 +5544,8 @@
       }
 
       function spawnDebris(x, y, z, color, vx, vy, vz, size = 0.85, meshId = MESH_BEVEL) {
-        if (state.debris.length > 260) state.debris.shift();
+        const maxDebris = state.graphics === "eco" ? 45 : (state.graphics === "perf" ? 120 : 260);
+        if (state.debris.length >= maxDebris) state.debris.shift();
         state.debris.push({
           x, y, z, vx, vy, vz,
           rx: Math.random() * 6, ry: Math.random() * 6, rz: Math.random() * 6,
@@ -5542,13 +5555,16 @@
           rgb: Array.isArray(color) ? color : hexToVec3(color),
           size,
           meshId,
-          life: 3.4 + Math.random() * 2.0,
+          life: (state.graphics === "eco" ? 1.8 : 3.4) + Math.random() * 1.4,
         });
       }
 
       function spawnSmoke(x, y, z, rgb, count = 4) {
-        if (state.particles.length > 360) state.particles.splice(0, count);
-        for (let i = 0; i < count; i++) {
+        const isEco = state.graphics === "eco";
+        const useCount = isEco ? Math.max(1, Math.ceil(count * 0.45)) : count;
+        const maxParts = isEco ? 70 : (state.graphics === "perf" ? 180 : 360);
+        if (state.particles.length >= maxParts) state.particles.splice(0, useCount);
+        for (let i = 0; i < useCount; i++) {
           const a = Math.random() * Math.PI * 2;
           const isSpark = i % 3 === 0;
           const sp = isSpark ? (5.0 + Math.random() * 10.5) : (1.2 + Math.random() * 3.8);
@@ -9269,24 +9285,35 @@
       //     Shadow Map -> Planar Reflection -> HDRI + PBR + Swaying 3D Grass +
       //     Realistic Roads + Water + Translucency -> God-Rays + Motion Blur + ACES
       // =========================================================================
-      let viewW = 800, viewH = 600, dpr = 1;
+      let viewW = 800, viewH = 600, dpr = 1, glDpr = 1;
+      let dynResScale = isTouchMobile ? 0.85 : 1.0;
       const prevCamState = { eyeX: 0, eyeY: 26, eyeZ: 26, yaw: 0, pitch: 0.91 };
 
       function resize() {
         const rect = glCanvas.parentElement.getBoundingClientRect();
-        dpr = Math.min(2, window.devicePixelRatio || 1);
+        const rawDpr = window.devicePixelRatio || 1;
+        dpr = Math.min(isLowEndDevice ? 1.5 : 2, rawDpr);
+        const gfx = state.graphics || "ultra";
+        const maxGlDpr = gfx === "eco" ? 1.0 : (gfx === "perf" ? 1.35 : (isTouchMobile ? 1.25 : 1.75));
+        const resMult = gfx === "ultra" ? 1.0 : dynResScale;
+        glDpr = Math.max(0.55, Math.min(maxGlDpr, rawDpr) * resMult);
         viewW = Math.max(300, Math.floor(rect.width));
         viewH = Math.max(240, Math.floor(rect.height));
-        glCanvas.width = Math.floor(viewW * dpr);
-        glCanvas.height = Math.floor(viewH * dpr);
-        overlayCanvas.width = glCanvas.width;
-        overlayCanvas.height = glCanvas.height;
-        resizeFBO(fboSceneA, glCanvas.width, glCanvas.height);
-        resizeFBO(fboSceneB, glCanvas.width, glCanvas.height);
+        glCanvas.width = Math.max(240, Math.floor(viewW * glDpr));
+        glCanvas.height = Math.max(180, Math.floor(viewH * glDpr));
+        overlayCanvas.width = Math.floor(viewW * dpr);
+        overlayCanvas.height = Math.floor(viewH * dpr);
+        if (gfx === "ultra") {
+          resizeFBO(fboSceneA, glCanvas.width, glCanvas.height);
+          resizeFBO(fboSceneB, glCanvas.width, glCanvas.height);
+        }
         gl.viewport(0, 0, glCanvas.width, glCanvas.height);
       }
       window.addEventListener("resize", resize);
       resize();
+
+      const _tankGrid = new Uint32Array(4096); // 16 x 16 x 16 zero-GC neighbor lookup
+      let _tankGridGen = 0;
 
       function emitTankCubes(tank, isEditorPreview = false) {
         const gy = isEditorPreview ? 0 : (tank.gy || 0);
@@ -9296,18 +9323,26 @@
         const corePulse = (Math.sin(state.time * 7) * 0.5 + 0.5);
         const swayAnt = Math.sin(state.time * 4.5 + tank.x * 0.4) * 0.09;
 
-        // Build neighbor lookup & extract dominant hull military paint color
-        const aliveSet = new Set();
+        // Zero-GC neighbor lookup & extract dominant hull military paint color
+        _tankGridGen = (_tankGridGen + 1) >>> 0;
+        if (_tankGridGen === 0) { _tankGrid.fill(0); _tankGridGen = 1; }
+        const gen = _tankGridGen;
         let hullRgb = null;
         let weaponCount = 0;
         for (const b of tank.blocks) {
           if (!b.alive) continue;
-          aliveSet.add(`${b.lx},${b.ly},${b.lz}`);
+          const gx = b.lx + 8, gyi = b.ly + 4, gz = b.lz + 8;
+          if ((gx | gyi | gz) >= 0 && gx < 16 && gyi < 16 && gz < 16) {
+            _tankGrid[(gyi << 8) | (gz << 4) | gx] = gen;
+          }
           if (b.type === "hull" && !hullRgb) hullRgb = hexToVec3(b.color);
           if (!!WEAPONS[b.type]) weaponCount++;
         }
         if (!hullRgb) hullRgb = [0.30, 0.42, 0.24];
-        const has = (x, y, z) => aliveSet.has(`${x},${y},${z}`);
+        const has = (x, y, z) => {
+          const gx = x + 8, gyi = y + 4, gz = z + 8;
+          return (gx | gyi | gz) >= 0 && gx < 16 && gyi < 16 && gz < 16 && _tankGrid[(gyi << 8) | (gz << 4) | gx] === gen;
+        };
         const darkMetal = [0.16, 0.18, 0.20];
         const gunMetal  = [0.24, 0.27, 0.31];
         const rubberCol = [0.12, 0.13, 0.14];
@@ -9612,6 +9647,7 @@
         gl.uniform1f(locPBR.uClipY, clipY);
         gl.uniform1f(locPBR.uUseShadows, useShadows ? 1.0 : 0.0);
         gl.uniform1f(locPBR.uUseRefl, useRefl ? 1.0 : 0.0);
+        gl.uniform1f(locPBR.uLowQuality, state.graphics === "eco" ? 1.0 : 0.0);
 
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, useShadows ? fboShadow.tex : dummyTex);
@@ -9677,6 +9713,11 @@
         }
 
         const isUltra = state.graphics === "ultra";
+        const isEco   = state.graphics === "eco";
+        const ecoObsDist  = isEco ? 125 : 185;
+        const ecoTreeLod2 = isEco ? 3025 : 9025;  // 55u vs 95u
+        const ecoBldDist  = isEco ? 235 : 350;
+        const ecoBldLod2  = isEco ? 9025 : 21025; // 95u vs 145u
         const isDark = activeTheme === THEMES.dark ? 1.0 : 0.0;
         const sunRaw = isDark > 0.5 ? [-0.56, 0.34, -0.75] : [0.58, 0.40, -0.71];
         const sunL = Math.hypot(sunRaw[0], sunRaw[1], sunRaw[2]);
@@ -9913,7 +9954,7 @@
           const camZ = (isFps && ownerTank) ? (ownerTank.z - Math.cos(ownerTank.aimYaw) * 18) : baseTarget[2];
           for (const o of state.obstacles) {
             if (!o.alive) continue;
-            if (Math.abs(o.x - camX) > 185 || Math.abs(o.z - camZ) > 185) continue;
+            if (Math.abs(o.x - camX) > ecoObsDist || Math.abs(o.z - camZ) > ecoObsDist) continue;
             let rgb = o.rgb || activeTheme.stone;
             let em = o.em || 0;
             if (o.flash > 0) { rgb = [1, 1, 1]; em = 0.85; }
@@ -9928,7 +9969,7 @@
               const lc = o.flash > 0 ? [1, 1, 1] : (o.leafCol || [0.24, 0.56, 0.22]);
               const rot = o.treeRot || 0;
               const dEye2 = (o.x - eyeX) * (o.x - eyeX) + (o.z - eyeZ) * (o.z - eyeZ);
-              const farTree = dEye2 > 9025; // > 95u: 2-mesh silhouette LOD (saves 65% instances!)
+              const farTree = dEye2 > ecoTreeLod2; // > 55u (Eco) / 95u: 2-mesh silhouette LOD (saves 65% instances!)
               if (farTree) {
                 if (o.style === "pine") {
                   addOpaque(MESH_CYL,  o.x, 1.3 * s, o.z, 0.62 * s, 2.6 * s, 0.62 * s, 0, rot, 0, rgb, em, 0.88, 0.85, 0.0);
@@ -10013,21 +10054,25 @@
             const { grassField, bushes, boulders, streetlamps } = state.meadowProps;
 
             // Organic rounded garden bushes (frustum culled + distance LOD)
+            const bushDist = isEco ? 70 : 110;
             for (const bu of bushes) {
-              if (Math.abs(bu.x - camX) > 110 || Math.abs(bu.z - camZ) > 110) continue;
+              if (Math.abs(bu.x - camX) > bushDist || Math.abs(bu.z - camZ) > bushDist) continue;
               const gh = terrainH(bu.x, bu.z);
               if (!inFrustum(bu.x, gh + bu.s * 0.5, bu.z, bu.s * 1.6 + 2.0)) continue;
               const addOpaque = (m, x, y, z, ...a) => rawAddOpaque(m, x, y + gh, z, ...a);
               addOpaque(MESH_SPHERE, bu.x, bu.s * 0.42, bu.z, bu.s * 1.45, bu.s * 0.95, bu.s * 1.35, 0, 0, 0, bu.col, 0, 0.80, 0.82, 2.0);
-              const dEye2 = (bu.x - eyeX) * (bu.x - eyeX) + (bu.z - eyeZ) * (bu.z - eyeZ);
-              if (dEye2 < 4225) { // < 65u: second foliage lobe
-                addOpaque(MESH_SPHERE, bu.x + bu.s * 0.45, bu.s * 0.34, bu.z + bu.s * 0.32, bu.s * 1.0, bu.s * 0.76, bu.s * 1.0, 0, 0, 0, [bu.col[0]*1.1, bu.col[1]*1.1, bu.col[2]*1.05], 0, 0.80, 0.82, 2.0);
+              if (!isEco) {
+                const dEye2 = (bu.x - eyeX) * (bu.x - eyeX) + (bu.z - eyeZ) * (bu.z - eyeZ);
+                if (dEye2 < 4225) { // < 65u: second foliage lobe
+                  addOpaque(MESH_SPHERE, bu.x + bu.s * 0.45, bu.s * 0.34, bu.z + bu.s * 0.32, bu.s * 1.0, bu.s * 0.76, bu.s * 1.0, 0, 0, 0, [bu.col[0]*1.1, bu.col[1]*1.1, bu.col[2]*1.05], 0, 0.80, 0.82, 2.0);
+                }
               }
             }
 
             // Smooth rounded mossy / desert sandstone boulders (frustum culled)
+            const boulderDist = isEco ? 90 : 130;
             for (const bo of boulders) {
-              if (Math.abs(bo.x - camX) > 130 || Math.abs(bo.z - camZ) > 130) continue;
+              if (Math.abs(bo.x - camX) > boulderDist || Math.abs(bo.z - camZ) > boulderDist) continue;
               const gh = terrainH(bo.x, bo.z);
               if (!inFrustum(bo.x, gh + bo.sy * 0.35, bo.z, Math.max(bo.sx, bo.sz) + 2.5)) continue;
               const addOpaque = (m, x, y, z, ...a) => rawAddOpaque(m, x, y + gh, z, ...a);
@@ -10040,14 +10085,15 @@
             const poleCol = [0.16, 0.18, 0.21];
             const lampGlow = isDark > 0.5 ? [1.0, 0.86, 0.50] : [1.0, 0.96, 0.82];
             const lampEm = isDark > 0.5 ? 0.98 : 0.45;
+            const lampDist = isEco ? 80 : 115;
             for (const sl of streetlamps) {
-              if (Math.abs(sl.x - camX) > 115 || Math.abs(sl.z - camZ) > 115) continue;
+              if (Math.abs(sl.x - camX) > lampDist || Math.abs(sl.z - camZ) > lampDist) continue;
               const gh = terrainH(sl.x, sl.z);
               if (!inFrustum(sl.x, gh + 2.8, sl.z, 4.5)) continue;
               const addOpaque = (m, x, y, z, ...a) => rawAddOpaque(m, x, y + gh, z, ...a);
               const dEye2 = (sl.x - eyeX) * (sl.x - eyeX) + (sl.z - eyeZ) * (sl.z - eyeZ);
               const ax = -Math.sin(sl.yaw) * 0.65, az = -Math.cos(sl.yaw) * 0.65;
-              if (dEye2 > 5625) { // > 75u: simplified pole + bulb LOD
+              if (isEco || dEye2 > 5625) { // Eco or > 75u: simplified pole + bulb LOD
                 addOpaque(MESH_CYL, sl.x, 2.75, sl.z, 0.18, 5.1, 0.18, 0, 0, 0, poleCol, 0, 0.35, 0.2, 1.0);
                 addOpaque(MESH_SPHERE, sl.x + ax, 4.92, sl.z + az, 0.52, 0.58, 0.52, 0, 0, 0, lampGlow, lampEm, 0.12, 0.05, 1.0);
               } else {
@@ -10059,28 +10105,30 @@
               }
             }
 
-            // Lush 3D Wind-Swaying Meadow Grass Tufts & Wildflowers (Rust WASM zero-GC culling!)
-            const grassRange = useScissor ? 48 : (isUltra ? 82 : 56);
-            const grassBatch = opaqueBatches[MESH_GRASS];
-            const grassMult = isDark > 0.5 ? 0.55 : 1.0;
-            if (RUST_ENGINE.ready) {
-              RUST_ENGINE.cullGrassIntoBatches(camX, camZ, grassRange, grassMult, isDark > 0.5 ? 0.2 : 0.05, grassBatch, opaqueBatches[MESH_SPHERE]);
-            } else {
-              const grassFadeStart = grassRange * 0.76;
-              for (let i = 0; i < grassField.length; i++) {
-                if (grassBatch.count >= grassBatch.cap) break;
-                const g = grassField[i];
-                const dx = g.x - camX, dz = g.z - camZ;
-                if (Math.abs(dx) > grassRange || Math.abs(dz) > grassRange) continue;
-                const d = Math.hypot(dx, dz);
-                if (d > grassRange) continue;
-                const gy = terrainH(g.x, g.z);
-                if (!inFrustum(g.x, gy + 0.5, g.z, 2.2)) continue;
-                const fade = d > grassFadeStart ? (1.0 - (d - grassFadeStart) / (grassRange - grassFadeStart)) : 1.0;
-                if (fade <= 0.05) continue;
-                pushInst(grassBatch, g.x, gy, g.z, g.sx * fade, g.sy * fade, g.sx * fade, 0, g.rot, 0, g.col[0] * grassMult, g.col[1] * grassMult, g.col[2] * grassMult, 0, 0.74, 0.0, 7.0);
-                if (g.isFlower && d < 52) {
-                  addOpaque(MESH_SPHERE, g.x, gy + g.sy * 0.85 * fade, g.z, 0.22 * fade, 0.16 * fade, 0.22 * fade, 0, 0, 0, g.flowerCol, isDark > 0.5 ? 0.2 : 0.05, 0.55, 0.0, 2.0);
+            // Lush 3D Wind-Swaying Meadow Grass Tufts & Wildflowers (skipped in Eco mobile mode for huge overdraw savings!)
+            if (!isEco) {
+              const grassRange = useScissor ? 48 : (isUltra ? 82 : 56);
+              const grassBatch = opaqueBatches[MESH_GRASS];
+              const grassMult = isDark > 0.5 ? 0.55 : 1.0;
+              if (RUST_ENGINE.ready) {
+                RUST_ENGINE.cullGrassIntoBatches(camX, camZ, grassRange, grassMult, isDark > 0.5 ? 0.2 : 0.05, grassBatch, opaqueBatches[MESH_SPHERE]);
+              } else {
+                const grassFadeStart = grassRange * 0.76;
+                for (let i = 0; i < grassField.length; i++) {
+                  if (grassBatch.count >= grassBatch.cap) break;
+                  const g = grassField[i];
+                  const dx = g.x - camX, dz = g.z - camZ;
+                  if (Math.abs(dx) > grassRange || Math.abs(dz) > grassRange) continue;
+                  const d = Math.hypot(dx, dz);
+                  if (d > grassRange) continue;
+                  const gy = terrainH(g.x, g.z);
+                  if (!inFrustum(g.x, gy + 0.5, g.z, 2.2)) continue;
+                  const fade = d > grassFadeStart ? (1.0 - (d - grassFadeStart) / (grassRange - grassFadeStart)) : 1.0;
+                  if (fade <= 0.05) continue;
+                  pushInst(grassBatch, g.x, gy, g.z, g.sx * fade, g.sy * fade, g.sx * fade, 0, g.rot, 0, g.col[0] * grassMult, g.col[1] * grassMult, g.col[2] * grassMult, 0, 0.74, 0.0, 7.0);
+                  if (g.isFlower && d < 52) {
+                    addOpaque(MESH_SPHERE, g.x, gy + g.sy * 0.85 * fade, g.z, 0.22 * fade, 0.16 * fade, 0.22 * fade, 0, 0, 0, g.flowerCol, isDark > 0.5 ? 0.2 : 0.05, 0.55, 0.0, 2.0);
+                  }
                 }
               }
             }
@@ -10090,7 +10138,7 @@
           if (state.gameType === "conquest" || state.gameType === "duel" || state.gameType === "br") {
             const winEm = isDark > 0.5 ? 0.75 : 0.25;
             for (const b of state.buildings) {
-              if (Math.abs(b.x - camX) > 350 || Math.abs(b.z - camZ) > 350) continue;
+              if (Math.abs(b.x - camX) > ecoBldDist || Math.abs(b.z - camZ) > ecoBldDist) continue;
               const bRad = Math.max(b.w, b.d, b.h) * 0.75 + 14.0;
               if (!inFrustum(b.x, b.h * 0.5, b.z, bRad)) continue;
               if (!b.alive) {
@@ -10103,7 +10151,7 @@
               const baseCol = b.flash > 0 ? [1, 1, 1] : [col[0] * 0.76, col[1] * 0.76, col[2] * 0.76];
               const em = b.flash > 0 ? 0.6 : 0;
               const dEye2 = (b.x - eyeX) * (b.x - eyeX) + (b.z - eyeZ) * (b.z - eyeZ);
-              const farBld = dEye2 > 21025; // > 145u: skip window-band detail strips
+              const farBld = dEye2 > ecoBldLod2; // > 95u (Eco) / 145u: skip window-band detail strips
 
               if (b.tier === "rock") {
                 // Sculpted Organic Desert Sandstone Rock Formation / Mesa Outcrop firmly anchored in dune slopes
@@ -12481,9 +12529,17 @@
       btnCamMode.addEventListener("click", toggleCamMode);
       btnFpsMode.addEventListener("click", toggleFpsMode);
 
+      function syncGraphicsLabel() {
+        if (!gfxLabel) return;
+        gfxLabel.textContent = state.graphics === "ultra" ? "Ultra" : (state.graphics === "perf" ? "Perf" : "Éco");
+      }
+      syncGraphicsLabel();
+
       btnGraphics.addEventListener("click", () => {
-        state.graphics = state.graphics === "ultra" ? "perf" : "ultra";
-        gfxLabel.textContent = state.graphics === "ultra" ? "Ultra" : "Perf";
+        state.graphics = state.graphics === "ultra" ? "perf" : (state.graphics === "perf" ? "eco" : "ultra");
+        dynResScale = (state.graphics === "eco" && isTouchMobile) ? 0.85 : 1.0;
+        syncGraphicsLabel();
+        resize();
       });
 
       btnSound.addEventListener("click", () => {
@@ -13066,14 +13122,32 @@
 
       let lastTs = performance.now();
       let fpsFrames = 0, fpsClock = lastTs;
+      let highFpsStreak = 0;
       function loop(ts) {
         const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
         lastTs = ts;
         fpsFrames++;
-        if (ts - fpsClock >= 450) {
+        if (ts - fpsClock >= 550) {
           const fps = Math.round((fpsFrames * 1000) / (ts - fpsClock));
           fpsFrames = 0; fpsClock = ts;
           if (rustEngineBadge) rustEngineBadge.textContent = (RUST_ENGINE.ready ? "🦀 Rust WASM • " : "JS • ") + fps + " FPS";
+          // Auto-Adaptive Dynamic Resolution for smooth gameplay on budget phones
+          if (state.mode === "playing" && state.graphics !== "ultra") {
+            if (fps < 32 && dynResScale > 0.68) {
+              dynResScale = Math.max(0.68, +(dynResScale - 0.10).toFixed(2));
+              highFpsStreak = 0;
+              resize();
+            } else if (fps >= 54 && dynResScale < 1.0) {
+              highFpsStreak++;
+              if (highFpsStreak >= 4) {
+                dynResScale = Math.min(1.0, +(dynResScale + 0.08).toFixed(2));
+                highFpsStreak = 0;
+                resize();
+              }
+            } else {
+              highFpsStreak = 0;
+            }
+          }
         }
         update(dt);
         renderScene();
