@@ -8161,24 +8161,67 @@
           if (state.keys.has("KeyS") || state.keys.has("ArrowDown")) gz += 1;
           if (state.keys.has("KeyA") || state.keys.has("KeyQ") || state.keys.has("ArrowLeft")) gx -= 1;
           if (state.keys.has("KeyD") || state.keys.has("ArrowRight")) gx += 1;
-          let gAim;
+
+          if (state.touch.active) {
+            const sf = Math.min(1, dt * 24);
+            state.touch.smMoveX = (state.touch.smMoveX || 0) + (state.touch.moveX - (state.touch.smMoveX || 0)) * sf;
+            state.touch.smMoveY = (state.touch.smMoveY || 0) + (state.touch.moveY - (state.touch.smMoveY || 0)) * sf;
+            state.touch.smAimX  = (state.touch.smAimX  || 0) + (state.touch.aimX  - (state.touch.smAimX  || 0)) * sf;
+            state.touch.smAimY  = (state.touch.smAimY  || 0) + (state.touch.aimY  - (state.touch.smAimY  || 0)) * sf;
+            const rawM = Math.hypot(state.touch.smMoveX, state.touch.smMoveY);
+            if (rawM > 0.06) {
+              const mag = Math.min(1.0, Math.pow((rawM - 0.06) / 0.94, 1.2));
+              gx = (state.touch.smMoveX / rawM) * mag;
+              gz = (state.touch.smMoveY / rawM) * mag;
+            }
+          }
+          const gLen = Math.hypot(gx, gz);
+          if (gLen > 1.0) { gx /= gLen; gz /= gLen; }
+
+          const gRefYaw = state.camMode === "fps" ? p.aimYaw : state.cam.yaw;
+          const gCos = Math.cos(gRefYaw), gSin = Math.sin(gRefYaw);
+          const worldGx = gx * gCos + gz * gSin;
+          const worldGz = -gx * gSin + gz * gCos;
+
+          let gAim = p.aimYaw;
           if (state.camMode === "fps") {
-            if (viewW > 0 && state.mouse.sx > 0 && state.mouse.sx < viewW && !state.cam.dragging) {
+            if (!state.touch.active && viewW > 0 && state.mouse.sx > 0 && state.mouse.sx < viewW && !state.cam.dragging) {
               const nx = (state.mouse.sx / viewW) * 2 - 1;
               if (Math.abs(nx) > 0.72) p.aimYaw -= Math.sign(nx) * ((Math.abs(nx) - 0.72) / 0.28) * 1.85 * dt;
             }
-            const rc = Math.cos(p.aimYaw), rs = Math.sin(p.aimYaw);
-            const rGx = gx * rc + gz * rs, rGz = -gx * rs + gz * rc;
-            gx = rGx; gz = rGz;
+            if (state.touch.active && Math.abs(state.touch.smAimX || 0) > 0.06) {
+              const sx = state.touch.smAimX;
+              p.aimYaw -= Math.sign(sx) * Math.pow(Math.abs(sx), 1.35) * 2.8 * dt;
+            }
             gAim = p.aimYaw;
+            state.mouse.wx = p.x - Math.sin(p.aimYaw) * 45;
+            state.mouse.wz = p.z - Math.cos(p.aimYaw) * 45;
+          } else if (state.touch.active) {
+            const ax = state.touch.smAimX || 0, ay = state.touch.smAimY || 0;
+            if (Math.hypot(ax, ay) > 0.06) {
+              const awx = ax * gCos + ay * gSin;
+              const awz = -ax * gSin + ay * gCos;
+              const targetAim = Math.atan2(-awx, -awz);
+              const aimDiff = Math.atan2(Math.sin(targetAim - p.aimYaw), Math.cos(targetAim - p.aimYaw));
+              p.aimYaw += aimDiff * Math.min(1, dt * 20.0);
+            }
+            gAim = p.aimYaw;
+            state.mouse.wx = p.x - Math.sin(p.aimYaw) * 32;
+            state.mouse.wz = p.z - Math.cos(p.aimYaw) * 32;
           } else {
             updateMouseAimPlane();
             gAim = Math.atan2(-(state.mouse.wx - p.x), -(state.mouse.wz - p.z));
+            p.aimYaw = turnToward(p.aimYaw, gAim, dt * 18);
           }
+
+          const wantFire = !!(state.mouse.down || state.keys.has("Space") || state.touch.firing || state.touch.quickFire);
+          const wantDash = !!(state.keys.has("ShiftLeft") || state.keys.has("ShiftRight") || state.touch.wantDash);
           MP.sendAccum += dt;
-          if (MP.sendAccum >= 0.033) {
+          if (MP.sendAccum >= 0.033 || state.touch.wantDash || state.touch.quickFire) {
             MP.sendAccum = 0;
-            MP.send({ t: "in", inX: gx, inZ: gz, aimYaw: gAim, fire: state.mouse.down || state.keys.has("Space"), dash: state.keys.has("ShiftLeft") || state.keys.has("ShiftRight") });
+            MP.send({ t: "in", inX: worldGx, inZ: worldGz, aimYaw: gAim, fire: wantFire, dash: wantDash });
+            state.touch.wantDash = false;
+            state.touch.quickFire = false;
           }
           const cam = state.cam;
           cam.dist += (cam.targetDist - cam.dist) * Math.min(1, dt * 10);
@@ -8376,7 +8419,7 @@
             }
             if (wantDash2 && p2.dashCd <= 0) triggerDashFor(p2);
             const l2 = Math.hypot(ix2, iz2);
-            if (l2 > 0) { ix2 /= l2; iz2 /= l2; }
+            if (l2 > 1.0) { ix2 /= l2; iz2 /= l2; }
             const spd2 = p2.baseSpeed * (p2.dashTimer > 0 ? 2.15 : 1);
             const dvx = p2.dashTimer > 0 ? p2.dashDirX * spd2 : ix2 * spd2;
             const dvz = p2.dashTimer > 0 ? p2.dashDirZ * spd2 : iz2 * spd2;
@@ -9362,6 +9405,10 @@
       }
       function triggerDash() {
         if (state.mode !== "playing") return;
+        if (MP.role === "guest" && MP.connected) {
+          state.touch.wantDash = true;
+          return;
+        }
         triggerDashFor(state.player);
       }
 
@@ -12139,6 +12186,10 @@
           p.aimYaw = Math.atan2(-(tx - p.x), -(tz - p.z));
           state.mouse.wx = tx;
           state.mouse.wz = tz;
+        }
+        if (MP.role === "guest" && MP.connected) {
+          state.touch.quickFire = true;
+          return;
         }
         const weaps = p.blocks.filter(b => b.alive && WEAPONS[b.type]);
         if (weaps.length > 0) fireTank(p);
