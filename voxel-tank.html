@@ -120,12 +120,10 @@
       #topBar { min-height: 34px !important; padding-top: 2px !important; padding-bottom: 2px !important; }
       #topBar button, #topBar .h-8 { height: 28px !important; }
       #mobileIntegrity { top: 4px !important; padding-top: 2px !important; padding-bottom: 2px !important; }
-      #joyMoveZone, #joyAimZone { width: 84px !important; height: 84px !important; bottom: 8px !important; }
-      #joyMoveZone { left: 10px !important; }
-      #joyAimZone { right: 10px !important; }
-      #joyMoveKnob, #joyAimKnob { width: 38px !important; height: 38px !important; }
-      #touchActionCol { bottom: 10px !important; right: 104px !important; flex-direction: row !important; align-items: center !important; gap: 6px !important; }
-      #touchActionCol button { padding: 6px 10px !important; font-size: 11px !important; }
+      #joyMoveRing, #joyAimRing { width: 88px !important; height: 88px !important; }
+      #joyMoveKnob, #joyAimKnob { width: 40px !important; height: 40px !important; }
+      #touchActionCol { bottom: 12px !important; right: 118px !important; flex-direction: row !important; align-items: center !important; gap: 8px !important; }
+      #btnTouchDash { width: 52px !important; height: 52px !important; font-size: 10px !important; }
     }
   </style>
 </head>
@@ -444,25 +442,46 @@
       <div id="activeUpgradesBar" class="flex flex-wrap justify-end gap-1.5 max-w-[50%] sm:mr-44"></div>
     </div>
 
-    <!-- Touch Controls (Combat on phones & tablets) -->
-    <div id="touchControls" class="hidden absolute inset-0 pointer-events-none z-10 safe-bottom">
-      <div id="joyMoveZone" class="pointer-events-auto absolute bottom-4 left-4 w-28 h-28 sm:w-32 sm:h-32 rounded-full border-2 border-teal-400/75 bg-slate-950/45 backdrop-blur-[2px] flex items-center justify-center shadow-xl">
-        <span class="pointer-events-none absolute bottom-1.5 text-[9px] font-extrabold uppercase tracking-wider text-teal-200/90 drop-shadow">ROULER</span>
-        <div id="joyMoveKnob" class="w-12 h-12 rounded-full bg-teal-400/90 border-2 border-white/90 shadow-lg"></div>
+    <!-- Touch Controls (Brawl Stars-inspired Floating Dynamic Joysticks + Quick-Tap Auto-Aim) -->
+    <div id="touchControls" class="hidden absolute inset-0 pointer-events-none z-10 safe-bottom select-none">
+      <!-- Left Floating Move Pad (touch anywhere in bottom-left; joystick spawns under thumb!) -->
+      <div id="joyMoveZone" class="pointer-events-auto absolute bottom-0 left-0 w-[40%] max-w-[230px] h-[54%] min-h-[140px]">
+        <div id="joyMoveRing" class="pointer-events-none absolute bottom-5 left-5 w-[108px] h-[108px] rounded-full border-[3px] border-sky-400/70 bg-slate-950/35 flex items-center justify-center opacity-65 transition-opacity duration-150 shadow-[0_0_16px_rgba(56,189,248,0.22)]">
+          <!-- Subtle Brawl-style inner guide ring -->
+          <div class="pointer-events-none absolute inset-3 rounded-full border border-sky-300/25"></div>
+          <div id="joyMoveKnob" class="w-12 h-12 rounded-full bg-gradient-to-b from-sky-300 to-blue-600 border-[2.5px] border-white/95 shadow-[0_3px_12px_rgba(0,0,0,0.45)] flex items-center justify-center">
+            <div class="w-3.5 h-3.5 rounded-full bg-white/40"></div>
+          </div>
+        </div>
       </div>
-      <div id="joyAimZone" class="pointer-events-auto absolute bottom-4 right-4 w-28 h-28 sm:w-32 sm:h-32 rounded-full border-2 border-amber-400/80 bg-slate-950/45 backdrop-blur-[2px] flex items-center justify-center shadow-xl">
-        <span class="pointer-events-none absolute bottom-1.5 text-[9px] font-extrabold uppercase tracking-wider text-amber-200/95 drop-shadow">VISER / TIRER</span>
-        <div id="joyAimKnob" class="w-12 h-12 rounded-full bg-amber-400/95 border-2 border-white/90 shadow-lg"></div>
+
+      <!-- Right Floating Attack / Aim Pad (tap = Auto-Aim quick-fire; drag = 360° manual aim + fire!) -->
+      <div id="joyAimZone" class="pointer-events-auto absolute bottom-0 right-0 w-[40%] max-w-[230px] h-[54%] min-h-[140px]">
+        <div id="joyAimRing" class="pointer-events-none absolute bottom-5 right-5 w-[108px] h-[108px] rounded-full border-[3px] border-rose-500/80 bg-slate-950/35 flex items-center justify-center opacity-70 transition-opacity duration-150 shadow-[0_0_16px_rgba(244,63,94,0.25)]">
+          <div class="pointer-events-none absolute inset-3 rounded-full border border-rose-300/25"></div>
+          <div id="joyAimKnob" class="w-12 h-12 rounded-full bg-gradient-to-b from-amber-400 via-orange-500 to-rose-600 border-[2.5px] border-white/95 shadow-[0_3px_12px_rgba(0,0,0,0.5)] flex items-center justify-center text-white">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+              <circle cx="12" cy="12" r="5"></circle>
+              <line x1="12" y1="2" x2="12" y2="6"></line>
+              <line x1="12" y1="18" x2="12" y2="22"></line>
+              <line x1="2" y1="12" x2="6" y2="12"></line>
+              <line x1="18" y1="12" x2="22" y2="12"></line>
+            </svg>
+          </div>
+        </div>
       </div>
+
+      <!-- Brawl Stars-style Action Arc (Yellow Super-style Boost + 1ère Pers. + Greffer) -->
       <div id="touchActionCol" class="pointer-events-none absolute bottom-36 sm:bottom-40 right-4 flex flex-col items-end gap-2">
-        <button id="btnTouchGraft" type="button" class="hidden pointer-events-auto px-3.5 py-2 rounded-full bg-emerald-500 border border-white/70 text-white font-extrabold text-xs shadow-lg active:scale-95">
+        <button id="btnTouchGraft" type="button" class="hidden pointer-events-auto px-3.5 py-2 rounded-full bg-gradient-to-b from-emerald-400 to-emerald-600 border-2 border-white/85 text-white font-extrabold text-xs shadow-lg active:scale-90 transition-transform">
           GREFFER
         </button>
-        <button id="btnTouchFps" type="button" class="pointer-events-auto px-3 py-1.5 rounded-full bg-slate-900/80 border border-white/30 text-white font-bold text-[11px] shadow-md active:scale-95">
+        <button id="btnTouchFps" type="button" class="pointer-events-auto px-3 py-1.5 rounded-full bg-slate-900/80 border border-white/35 text-white font-bold text-[11px] shadow-md active:scale-90 transition-transform">
           1ère Pers.
         </button>
-        <button id="btnTouchDash" type="button" class="pointer-events-auto px-4 py-2 rounded-full bg-amber-400 border border-white/70 text-stone-950 font-extrabold text-xs shadow-lg active:scale-95">
-          ⚡ BOOST
+        <button id="btnTouchDash" type="button" class="pointer-events-auto w-14 h-14 rounded-full bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 border-[2.5px] border-white/95 text-stone-950 font-black text-[11px] leading-tight shadow-[0_4px_14px_rgba(245,158,11,0.5)] active:scale-90 transition-transform flex flex-col items-center justify-center">
+          <span class="text-sm leading-none">⚡</span>
+          <span>BOOST</span>
         </button>
       </div>
     </div>
@@ -12096,27 +12115,99 @@
       btnZoomIn.addEventListener("click", () => applyZoomFactor(0.84));
       btnZoomOut.addEventListener("click", () => applyZoomFactor(1.19));
 
-      // Touch Joysticks (Combat — GPU-composited 120Hz zero-reflow multi-touch with spring-back & stale-ID recovery)
-      function bindJoystick(zone, knob, onMove, onEnd, glowColor) {
+      // Brawl Stars-Style Floating Dynamic Joysticks (zero-jump origin under thumb + tethered follow-drift + Quick-Tap Auto-Aim!)
+      const joyMoveRing = document.getElementById("joyMoveRing");
+      const joyAimRing  = document.getElementById("joyAimRing");
+
+      function triggerQuickAutoAimFire() {
+        const p = (MP.role === "guest" && state.player2) ? state.player2 : state.player;
+        if (!p || !p.alive || state.mode !== "playing") return;
+        const myTeam = p.team || "blue";
+        let best = null, bestD2 = 120 * 120;
+        for (const t of getAllTanks()) {
+          if (!t.alive || t === p) continue;
+          if (state.gameType !== "br" && state.gameType !== "infinite" && (t.team || "red") === myTeam) continue;
+          const dx = t.x - p.x, dz = t.z - p.z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < bestD2) { bestD2 = d2; best = t; }
+        }
+        if (best) {
+          const dist = Math.sqrt(bestD2);
+          const leadT = Math.min(0.45, dist / 65);
+          const tx = best.x + (best.vx || 0) * leadT;
+          const tz = best.z + (best.vz || 0) * leadT;
+          p.aimYaw = Math.atan2(-(tx - p.x), -(tz - p.z));
+          state.mouse.wx = tx;
+          state.mouse.wz = tz;
+        }
+        const weaps = p.blocks.filter(b => b.alive && WEAPONS[b.type]);
+        if (weaps.length > 0) fireTank(p);
+      }
+
+      function bindBrawlJoystick(zone, ring, knob, opts) {
+        const { onMove, onEnd, onQuickTap, glowColor, followDrift } = opts;
         let tid = null;
-        let cx = 0, cy = 0, maxR = 36;
+        let cx = 0, cy = 0, maxR = 44;
+        let zoneLeft = 0, zoneTop = 0, zoneW = 160, zoneH = 160, ringHalf = 54;
+        let tStart = 0, maxDrag = 0;
         knob.style.willChange = "transform";
+        ring.style.willChange = "transform, opacity";
         zone.style.touchAction = "none";
-        const resetStick = () => {
+
+        const applyRingPos = (screenX, screenY, animate) => {
+          const lx = Math.max(ringHalf + 6, Math.min(zoneW - ringHalf - 6, screenX - zoneLeft));
+          const ly = Math.max(ringHalf + 6, Math.min(zoneH - ringHalf - 6, screenY - zoneTop));
+          cx = zoneLeft + lx;
+          cy = zoneTop + ly;
+          ring.style.transition = animate ? "left 140ms ease-out, top 140ms ease-out, opacity 140ms ease" : "none";
+          ring.style.right = "auto";
+          ring.style.bottom = "auto";
+          ring.style.left = `${(lx - ringHalf).toFixed(1)}px`;
+          ring.style.top  = `${(ly - ringHalf).toFixed(1)}px`;
+        };
+
+        const resetStick = (allowQuickTap = false) => {
+          if (tid === null) return;
+          const elapsed = performance.now() - tStart;
+          const wasQuickTap = allowQuickTap && onQuickTap && elapsed < 250 && maxDrag < 14;
           tid = null;
           knob.style.transition = "transform 110ms cubic-bezier(0.22, 1, 0.36, 1)";
           knob.style.transform = "translate3d(0px, 0px, 0) scale(1)";
-          zone.style.boxShadow = "";
+          ring.style.opacity = "";
+          ring.style.boxShadow = "";
+          // Return floating ring smoothly to default resting corner
+          ring.style.left = "";
+          ring.style.top = "";
+          ring.style.right = "";
+          ring.style.bottom = "";
           onEnd();
+          if (wasQuickTap) onQuickTap();
         };
+
         const handle = (t) => {
           let dx = t.clientX - cx;
           let dy = t.clientY - cy;
           const d = Math.hypot(dx, dy);
-          if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+          if (d > maxDrag) maxDrag = d;
+          if (d > maxR) {
+            // Brawl Stars tethered follow-drift on Move stick for instant direction reversals!
+            if (followDrift) {
+              const excess = d - maxR;
+              const nx = dx / d, ny = dy / d;
+              applyRingPos(cx + nx * excess * 0.45, cy + ny * excess * 0.45, false);
+              dx = t.clientX - cx;
+              dy = t.clientY - cy;
+              const d2 = Math.hypot(dx, dy) || 1;
+              if (d2 > maxR) { dx = (dx / d2) * maxR; dy = (dy / d2) * maxR; }
+            } else {
+              dx = (dx / d) * maxR;
+              dy = (dy / d) * maxR;
+            }
+          }
           knob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(1.08)`;
           onMove(dx / maxR, dy / maxR);
         };
+
         const isTidStillActive = (touchList) => {
           if (tid === null || !touchList) return false;
           for (let i = 0; i < touchList.length; i++) {
@@ -12124,27 +12215,35 @@
           }
           return false;
         };
+
         zone.addEventListener("touchstart", (e) => {
           e.preventDefault();
           e.stopPropagation();
           ensureAudio();
           state.touch.active = true;
           if (tid !== null && !isTidStillActive(e.touches)) {
-            resetStick();
+            resetStick(false);
           }
           if (tid === null && e.changedTouches.length > 0) {
             const t = e.changedTouches[0];
-            const r = zone.getBoundingClientRect();
-            cx = r.left + r.width * 0.5;
-            cy = r.top + r.height * 0.5;
-            maxR = Math.max(24, Math.round(r.width * 0.44));
+            const zr = zone.getBoundingClientRect();
+            const rr = ring.getBoundingClientRect();
+            zoneLeft = zr.left; zoneTop = zr.top; zoneW = zr.width; zoneH = zr.height;
+            ringHalf = Math.max(36, rr.width * 0.5);
+            maxR = Math.max(26, Math.round(ringHalf * 0.86));
             tid = t.identifier;
+            tStart = performance.now();
+            maxDrag = 0;
             knob.style.transition = "none";
-            if (glowColor) zone.style.boxShadow = `0 0 22px ${glowColor}`;
-            handle(t);
+            ring.style.opacity = "1";
+            if (glowColor) ring.style.boxShadow = `0 0 26px ${glowColor}`;
+            // Spawn joystick directly under thumb (0 accidental lurch!)
+            applyRingPos(t.clientX, t.clientY, false);
+            knob.style.transform = "translate3d(0px, 0px, 0) scale(1.08)";
+            onMove(0, 0);
           }
         }, { passive: false });
-        // Track movement on window with zero layout reflow so sliding outside circle stays silky-smooth!
+
         window.addEventListener("touchmove", (e) => {
           if (tid === null) return;
           for (let i = 0; i < e.changedTouches.length; i++) {
@@ -12154,37 +12253,41 @@
             }
           }
         }, { passive: true });
+
         zone.addEventListener("touchmove", (e) => {
           e.preventDefault();
           e.stopPropagation();
         }, { passive: false });
+
         const end = (e) => {
           if (tid === null) return;
           for (let i = 0; i < e.changedTouches.length; i++) {
             if (e.changedTouches[i].identifier === tid) {
-              resetStick();
+              resetStick(e.type === "touchend");
               return;
             }
           }
-          if (!isTidStillActive(e.touches)) resetStick();
+          if (!isTidStillActive(e.touches)) resetStick(false);
         };
         window.addEventListener("touchend", end, { passive: true });
         window.addEventListener("touchcancel", end, { passive: true });
-        window.addEventListener("blur", resetStick);
-        document.addEventListener("visibilitychange", () => { if (document.hidden) resetStick(); });
+        window.addEventListener("blur", () => resetStick(false));
+        document.addEventListener("visibilitychange", () => { if (document.hidden) resetStick(false); });
       }
-      bindJoystick(
-        joyMoveZone, joyMoveKnob,
-        (x, y) => { state.touch.moveX = x; state.touch.moveY = y; },
-        () => { state.touch.moveX = 0; state.touch.moveY = 0; },
-        "rgba(45, 212, 191, 0.45)"
-      );
-      bindJoystick(
-        joyAimZone, joyAimKnob,
-        (x, y) => { state.touch.aimX = x; state.touch.aimY = y; state.touch.firing = Math.hypot(x, y) > 0.24; },
-        () => { state.touch.aimX = 0; state.touch.aimY = 0; state.touch.firing = false; },
-        "rgba(251, 191, 36, 0.50)"
-      );
+
+      bindBrawlJoystick(joyMoveZone, joyMoveRing, joyMoveKnob, {
+        followDrift: true,
+        glowColor: "rgba(56, 189, 248, 0.52)",
+        onMove: (x, y) => { state.touch.moveX = x; state.touch.moveY = y; },
+        onEnd:  () => { state.touch.moveX = 0; state.touch.moveY = 0; },
+      });
+      bindBrawlJoystick(joyAimZone, joyAimRing, joyAimKnob, {
+        followDrift: false,
+        glowColor: "rgba(244, 63, 94, 0.58)",
+        onMove: (x, y) => { state.touch.aimX = x; state.touch.aimY = y; state.touch.firing = Math.hypot(x, y) > 0.22; },
+        onEnd:  () => { state.touch.aimX = 0; state.touch.aimY = 0; state.touch.firing = false; },
+        onQuickTap: triggerQuickAutoAimFire,
+      });
       btnTouchDash.addEventListener("touchstart", (e) => { e.preventDefault(); ensureAudio(); triggerDash(); }, { passive: false });
       btnTouchDash.addEventListener("click", () => { ensureAudio(); triggerDash(); });
       if (btnTouchFps) {
