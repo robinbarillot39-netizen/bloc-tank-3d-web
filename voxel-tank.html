@@ -3449,12 +3449,20 @@
         arr[o+13] = rough; arr[o+14] = bump; arr[o+15] = matType;
       }
 
+      let _emitYOff = 0;
+      const _RGB_WHITE = [1, 1, 1];
+      const _tmpC1 = [0, 0, 0], _tmpC2 = [0, 0, 0], _tmpC3 = [0, 0, 0], _tmpC4 = [0, 0, 0];
+      function tintRgb(out, src, mr, mg, mb) {
+        out[0] = src[0] * mr; out[1] = src[1] * mg; out[2] = src[2] * mb;
+        return out;
+      }
+
       function addOpaque(meshId, x, y, z, sx, sy, sz, rx, ry, rz, rgb, emissive = 0, rough = 0.58, bump = 0.35, matType = 0) {
-        pushInst(opaqueBatches[meshId], x, y, z, sx, sy, sz, rx, ry, rz, rgb[0], rgb[1], rgb[2], emissive, rough, bump, matType);
+        pushInst(opaqueBatches[meshId], x, y + _emitYOff, z, sx, sy, sz, rx, ry, rz, rgb[0], rgb[1], rgb[2], emissive, rough, bump, matType);
       }
 
       function addTrans(meshId, x, y, z, sx, sy, sz, rx, ry, rz, rgb, emissive = 0.4, rough = 0.16, bump = 0.15, matType = 5.0) {
-        pushInst(transBatches[meshId], x, y, z, sx, sy, sz, rx, ry, rz, rgb[0], rgb[1], rgb[2], emissive, rough, bump, matType);
+        pushInst(transBatches[meshId], x, y + _emitYOff, z, sx, sy, sz, rx, ry, rz, rgb[0], rgb[1], rgb[2], emissive, rough, bump, matType);
       }
 
       const rawAddOpaque = addOpaque, rawAddTrans = addTrans;
@@ -8444,8 +8452,12 @@
           p.yaw += hullDiff * Math.min(1, dt * 11.0);
         }
 
-        // Shield / Repair Generator passive block regen
-        const aliveShields = p.blocks.filter(b => b.alive && b.type === "shield").length;
+        // Shield / Repair Generator passive block regen (zero-GC loop)
+        let aliveShields = 0;
+        for (let i = 0; i < p.blocks.length; i++) {
+          const b = p.blocks[i];
+          if (b.alive && b.type === "shield") aliveShields++;
+        }
         if (aliveShields > 0 && countAliveBlocks(p) < p.totalBlocks) {
           p.regenTimer += dt * aliveShields;
           if (p.regenTimer >= 5.5) {
@@ -8493,18 +8505,21 @@
         }
 
         {
-          const weaps = p.blocks.filter(b => b.alive && WEAPONS[b.type]);
-          let minCd = 0;
-          if (weaps.length) {
-            minCd = 1e9;
-            for (const w of weaps) { if (w.cd > 0) w.cd = Math.max(0, w.cd - dt); minCd = Math.min(minCd, w.cd || 0); }
+          let weapCount = 0, minCd = 1e9;
+          for (let i = 0; i < p.blocks.length; i++) {
+            const w = p.blocks[i];
+            if (!w.alive || !WEAPONS[w.type]) continue;
+            weapCount++;
+            if (w.cd > 0) w.cd = Math.max(0, w.cd - dt);
+            if ((w.cd || 0) < minCd) minCd = w.cd || 0;
           }
-          p.fireCd = minCd;
-          if (p.alive && (state.mouse.down || state.keys.has("Space") || state.touch.firing) && weaps.length > 0) fireTank(p);
+          p.fireCd = weapCount > 0 ? minCd : 0;
+          if (p.alive && (state.mouse.down || state.keys.has("Space") || state.touch.firing) && weapCount > 0) fireTank(p);
         }
 
         // Animate block recoil, flash & pop
-        for (const b of p.blocks) {
+        for (let i = 0; i < p.blocks.length; i++) {
+          const b = p.blocks[i];
           if (b.flash > 0) b.flash = Math.max(0, b.flash - dt);
           if (b.recoil > 0) b.recoil = Math.max(0, b.recoil - dt * 5.5);
           if (b.pop < 1) b.pop = Math.min(1, b.pop + dt * 5.0);
@@ -8563,14 +8578,18 @@
             resolveObstacles(p2);
             p2.gy = footprintHeight(p2);
             if (Math.hypot(p2.x - ox2, p2.z - oz2) > 0.025) p2.yaw = turnToward(p2.yaw, Math.atan2(-p2.vx, -p2.vz), dt * 9.0);
-            const w2 = p2.blocks.filter(b => b.alive && WEAPONS[b.type]);
-            for (const w of w2) if (w.cd > 0) w.cd = Math.max(0, w.cd - dt);
-            if (fire2 && w2.length > 0) fireTank(p2);
-            for (const b of p2.blocks) {
+            let w2Count = 0;
+            for (let i = 0; i < p2.blocks.length; i++) {
+              const b = p2.blocks[i];
+              if (b.alive && WEAPONS[b.type]) {
+                w2Count++;
+                if (b.cd > 0) b.cd = Math.max(0, b.cd - dt);
+              }
               if (b.flash > 0) b.flash = Math.max(0, b.flash - dt);
               if (b.recoil > 0) b.recoil = Math.max(0, b.recoil - dt * 5.5);
               if (b.pop < 1) b.pop = Math.min(1, b.pop + dt * 5.0);
             }
+            if (fire2 && w2Count > 0) fireTank(p2);
           }
 
           if (isSplit && state.player2) {
@@ -9342,7 +9361,7 @@
           if (pk.life <= 0) { state.pickups.splice(i, 1); continue; }
           pk.vy -= 30 * dt;
           pk.x += pk.vx * dt; pk.y += pk.vy * dt; pk.z += pk.vz * dt;
-          const pkFloor = terrainH(pk.x, pk.z) + 0.6;
+          const pkFloor = pk._floor !== undefined ? pk._floor : (pk._floor = terrainH(pk.x, pk.z) + 0.6);
           if (pk.y < pkFloor) { pk.y = pkFloor; pk.vy = -pk.vy * 0.35; pk.vx *= 0.7; pk.vz *= 0.7; }
           const dx = p.x - pk.x, dz = p.z - pk.z;
           const d = Math.hypot(dx, dz);
@@ -9896,6 +9915,7 @@
             }
           }
         }
+        _emitYOff = 0;
       }
 
       function setCommonPBRUniforms(eye, sunDir, isDark, useShadows, useRefl, clipY, curVP) {
@@ -10220,83 +10240,81 @@
           // ---- 5) DESTRUCTIBLE COUNTRYSIDE HOUSES (PITCHED ROOFS), ORGANIC TREES & BARRELS ----
           const camX = (isFps && ownerTank) ? (ownerTank.x - Math.sin(ownerTank.aimYaw) * 18) : baseTarget[0];
           const camZ = (isFps && ownerTank) ? (ownerTank.z - Math.cos(ownerTank.aimYaw) * 18) : baseTarget[2];
+          const _birchBark = [0.84, 0.83, 0.79], _birchBand = [0.22, 0.20, 0.18], _treeDefLeaf = [0.24, 0.56, 0.22];
+          const _winSillCol = [0.34, 0.22, 0.13], _barrelStripe = [0.98, 0.80, 0.16], _chimneyCol = [0.58, 0.55, 0.51];
           for (const o of state.obstacles) {
             if (!o.alive) continue;
             if (Math.abs(o.x - camX) > ecoObsDist || Math.abs(o.z - camZ) > ecoObsDist) continue;
             let rgb = o.rgb || activeTheme.stone;
             let em = o.em || 0;
-            if (o.flash > 0) { rgb = [1, 1, 1]; em = 0.85; }
-            else if (o.hp < o.maxHp && o.kind === "house") rgb = [rgb[0] * 0.82, rgb[1] * 0.82, rgb[2] * 0.82];
+            if (o.flash > 0) { rgb = _RGB_WHITE; em = 0.85; }
+            else if (o.hp < o.maxHp && o.kind === "house") rgb = tintRgb(_tmpC4, rgb, 0.82, 0.82, 0.82);
 
             if (o.kind === "trunk") {
-              // ORGANIC NON-CUBIC 3D TREES: Sapins (pine), Chênes (oak), Bouleaux (birch) + Frustum Culling & Distance LOD!
-              const gh = terrainH(o.x, o.z) - 0.15;
+              // ORGANIC NON-CUBIC 3D TREES: cached terrainH + zero-GC _emitYOff + Frustum Culling & Distance LOD!
+              const gh = o._gh !== undefined ? o._gh : (o._gh = terrainH(o.x, o.z) - 0.15);
               const s = o.treeScale || 1.0;
               if (!inFrustum(o.x, gh + 3.4 * s, o.z, 4.8 * s + 5.5)) continue;
-              const addOpaque = (m, x, y, z, ...a) => rawAddOpaque(m, x, y + gh, z, ...a);
-              const lc = o.flash > 0 ? [1, 1, 1] : (o.leafCol || [0.24, 0.56, 0.22]);
+              _emitYOff = gh;
+              const lc = o.flash > 0 ? _RGB_WHITE : (o.leafCol || _treeDefLeaf);
               const rot = o.treeRot || 0;
               const dEye2 = (o.x - eyeX) * (o.x - eyeX) + (o.z - eyeZ) * (o.z - eyeZ);
-              const farTree = dEye2 > ecoTreeLod2; // > 55u (Eco) / 95u: 2-mesh silhouette LOD (saves 65% instances!)
+              const farTree = dEye2 > ecoTreeLod2; // > 55u (Eco) / 95u: 2-mesh silhouette LOD
               if (farTree) {
                 if (o.style === "pine") {
                   addOpaque(MESH_CYL,  o.x, 1.3 * s, o.z, 0.62 * s, 2.6 * s, 0.62 * s, 0, rot, 0, rgb, em, 0.88, 0.85, 0.0);
                   addOpaque(MESH_CONE, o.x, 4.4 * s, o.z, 4.0 * s, 5.6 * s, 4.0 * s, 0, rot, 0, lc, em, 0.78, 0.82, 2.0);
                 } else if (o.style === "birch") {
-                  const bark = o.flash > 0 ? [1, 1, 1] : [0.84, 0.83, 0.79];
+                  const bark = o.flash > 0 ? _RGB_WHITE : _birchBark;
                   addOpaque(MESH_CYL,    o.x, 2.10 * s, o.z, 0.44 * s, 4.2 * s, 0.44 * s, 0, rot, 0, bark, em, 0.76, 0.70, 0.0);
                   addOpaque(MESH_SPHERE, o.x, 4.75 * s, o.z, 3.1 * s, 2.9 * s, 3.1 * s, 0, rot, 0, lc, em, 0.74, 0.82, 2.0);
                 } else {
                   addOpaque(MESH_CYL,    o.x, 1.55 * s, o.z, 0.85 * s, 3.1 * s, 0.85 * s, 0, rot, 0, rgb, em, 0.88, 0.85, 0.0);
                   addOpaque(MESH_SPHERE, o.x, 4.10 * s, o.z, 4.4 * s, 3.2 * s, 4.4 * s, 0, rot, 0, lc, em, 0.78, 0.85, 2.0);
                 }
+                _emitYOff = 0;
                 continue;
               }
               const cr = Math.cos(rot), sr = Math.sin(rot);
               if (o.style === "pine") {
                 addOpaque(MESH_CYL,  o.x, 1.3 * s, o.z, 0.62 * s, 2.6 * s, 0.62 * s, 0, rot, 0, rgb, em, 0.88, 0.85, 0.0);
-                addOpaque(MESH_CONE, o.x, 2.65 * s, o.z, 4.0 * s, 2.7 * s, 4.0 * s, 0, rot, 0, [lc[0]*0.86, lc[1]*0.90, lc[2]*0.88], em, 0.80, 0.84, 2.0);
+                addOpaque(MESH_CONE, o.x, 2.65 * s, o.z, 4.0 * s, 2.7 * s, 4.0 * s, 0, rot, 0, tintRgb(_tmpC1, lc, 0.86, 0.90, 0.88), em, 0.80, 0.84, 2.0);
                 addOpaque(MESH_CONE, o.x, 4.15 * s, o.z, 3.2 * s, 2.4 * s, 3.2 * s, 0, rot + 0.5, 0, lc, em, 0.78, 0.82, 2.0);
-                addOpaque(MESH_CONE, o.x, 5.45 * s, o.z, 2.3 * s, 2.1 * s, 2.3 * s, 0, rot + 1.0, 0, [lc[0]*1.10, lc[1]*1.12, lc[2]*1.08], em, 0.76, 0.80, 2.0);
-                addOpaque(MESH_CONE, o.x, 6.55 * s, o.z, 1.35 * s, 1.65 * s, 1.35 * s, 0, rot + 1.5, 0, [lc[0]*1.18, lc[1]*1.22, lc[2]*1.14], em, 0.74, 0.78, 2.0);
+                addOpaque(MESH_CONE, o.x, 5.45 * s, o.z, 2.3 * s, 2.1 * s, 2.3 * s, 0, rot + 1.0, 0, tintRgb(_tmpC1, lc, 1.10, 1.12, 1.08), em, 0.76, 0.80, 2.0);
+                addOpaque(MESH_CONE, o.x, 6.55 * s, o.z, 1.35 * s, 1.65 * s, 1.35 * s, 0, rot + 1.5, 0, tintRgb(_tmpC1, lc, 1.18, 1.22, 1.14), em, 0.74, 0.78, 2.0);
               } else if (o.style === "birch") {
-                // Slender white-bark birch with airy golden-green foliage crown
-                const bark = o.flash > 0 ? [1, 1, 1] : [0.84, 0.83, 0.79];
+                const bark = o.flash > 0 ? _RGB_WHITE : _birchBark;
                 addOpaque(MESH_CYL,    o.x, 2.10 * s, o.z, 0.44 * s, 4.2 * s, 0.44 * s, 0, rot, 0, bark, em, 0.76, 0.70, 0.0);
-                addOpaque(MESH_CYL,    o.x, 1.35 * s, o.z, 0.47 * s, 0.24 * s, 0.47 * s, 0, rot, 0, [0.22, 0.20, 0.18], em, 0.86, 0.75, 0.0);
-                addOpaque(MESH_CYL,    o.x, 2.65 * s, o.z, 0.46 * s, 0.20 * s, 0.46 * s, 0, rot, 0, [0.22, 0.20, 0.18], em, 0.86, 0.75, 0.0);
+                addOpaque(MESH_CYL,    o.x, 1.35 * s, o.z, 0.47 * s, 0.24 * s, 0.47 * s, 0, rot, 0, _birchBand, em, 0.86, 0.75, 0.0);
+                addOpaque(MESH_CYL,    o.x, 2.65 * s, o.z, 0.46 * s, 0.20 * s, 0.46 * s, 0, rot, 0, _birchBand, em, 0.86, 0.75, 0.0);
                 addOpaque(MESH_SPHERE, o.x, 4.70 * s, o.z, 2.7 * s, 2.5 * s, 2.7 * s, 0, rot, 0, lc, em, 0.74, 0.82, 2.0);
-                addOpaque(MESH_SPHERE, o.x + cr * 0.9 * s, 4.10 * s, o.z + sr * 0.9 * s, 1.9 * s, 1.8 * s, 1.9 * s, 0, 0, 0, [lc[0]*1.08, lc[1]*1.10, lc[2]*0.98], em, 0.74, 0.82, 2.0);
-                addOpaque(MESH_SPHERE, o.x - cr * 0.8 * s, 5.45 * s, o.z - sr * 0.8 * s, 1.8 * s, 1.7 * s, 1.8 * s, 0, 0, 0, [lc[0]*1.14, lc[1]*1.16, lc[2]*1.04], em, 0.72, 0.80, 2.0);
+                addOpaque(MESH_SPHERE, o.x + cr * 0.9 * s, 4.10 * s, o.z + sr * 0.9 * s, 1.9 * s, 1.8 * s, 1.9 * s, 0, 0, 0, tintRgb(_tmpC1, lc, 1.08, 1.10, 0.98), em, 0.74, 0.82, 2.0);
+                addOpaque(MESH_SPHERE, o.x - cr * 0.8 * s, 5.45 * s, o.z - sr * 0.8 * s, 1.8 * s, 1.7 * s, 1.8 * s, 0, 0, 0, tintRgb(_tmpC1, lc, 1.14, 1.16, 1.04), em, 0.72, 0.80, 2.0);
               } else {
-                // Sturdy Chêne (Oak): flared gnarled trunk + 5 broad overlapping rounded sunlit foliage lobes!
                 addOpaque(MESH_CONE,   o.x, 0.50 * s, o.z, 1.38 * s, 1.0 * s, 1.38 * s, 0, rot, 0, rgb, em, 0.90, 0.85, 0.0);
                 addOpaque(MESH_CYL,    o.x, 1.55 * s, o.z, 0.82 * s, 3.1 * s, 0.82 * s, 0, rot, 0, rgb, em, 0.88, 0.85, 0.0);
                 addOpaque(MESH_SPHERE, o.x, 4.20 * s, o.z, 3.6 * s, 2.9 * s, 3.6 * s, 0, rot, 0, lc, em, 0.78, 0.85, 2.0);
-                addOpaque(MESH_SPHERE, o.x + cr * 1.25 * s, 3.50 * s, o.z + sr * 1.25 * s, 2.5 * s, 2.2 * s, 2.5 * s, 0, 0, 0, [lc[0]*0.92, lc[1]*0.96, lc[2]*0.90], em, 0.78, 0.85, 2.0);
-                addOpaque(MESH_SPHERE, o.x - cr * 1.15 * s, 3.60 * s, o.z - sr * 1.15 * s, 2.6 * s, 2.1 * s, 2.6 * s, 0, 0, 0, [lc[0]*1.08, lc[1]*1.08, lc[2]*1.02], em, 0.76, 0.85, 2.0);
-                addOpaque(MESH_SPHERE, o.x - sr * 1.05 * s, 3.70 * s, o.z + cr * 1.05 * s, 2.3 * s, 2.0 * s, 2.3 * s, 0, 0, 0, [lc[0]*1.05, lc[1]*1.10, lc[2]*0.98], em, 0.76, 0.85, 2.0);
-                addOpaque(MESH_SPHERE, o.x + sr * 0.85 * s, 4.75 * s, o.z - cr * 0.85 * s, 2.4 * s, 1.95 * s, 2.4 * s, 0, 0, 0, [lc[0]*1.14, lc[1]*1.15, lc[2]*1.06], em, 0.74, 0.85, 2.0);
+                addOpaque(MESH_SPHERE, o.x + cr * 1.25 * s, 3.50 * s, o.z + sr * 1.25 * s, 2.5 * s, 2.2 * s, 2.5 * s, 0, 0, 0, tintRgb(_tmpC1, lc, 0.92, 0.96, 0.90), em, 0.78, 0.85, 2.0);
+                addOpaque(MESH_SPHERE, o.x - cr * 1.15 * s, 3.60 * s, o.z - sr * 1.15 * s, 2.6 * s, 2.1 * s, 2.6 * s, 0, 0, 0, tintRgb(_tmpC1, lc, 1.08, 1.08, 1.02), em, 0.76, 0.85, 2.0);
+                addOpaque(MESH_SPHERE, o.x - sr * 1.05 * s, 3.70 * s, o.z + cr * 1.05 * s, 2.3 * s, 2.0 * s, 2.3 * s, 0, 0, 0, tintRgb(_tmpC1, lc, 1.05, 1.10, 0.98), em, 0.76, 0.85, 2.0);
+                addOpaque(MESH_SPHERE, o.x + sr * 0.85 * s, 4.75 * s, o.z - cr * 0.85 * s, 2.4 * s, 1.95 * s, 2.4 * s, 0, 0, 0, tintRgb(_tmpC1, lc, 1.14, 1.15, 1.06), em, 0.74, 0.85, 2.0);
               }
+              _emitYOff = 0;
             } else if (o.kind === "window") {
               if (!inFrustum(o.x, o.y + 0.5, o.z, 3.2)) continue;
-              // Warm-lit translucent cottage window glass with recessed timber sill
-              addOpaque(MESH_CUBE, o.x, o.y + 0.08, o.z, 1.02, 0.14, 1.02, 0, 0, 0, [0.34, 0.22, 0.13], 0, 0.75, 0.5, 0.0);
+              addOpaque(MESH_CUBE, o.x, o.y + 0.08, o.z, 1.02, 0.14, 1.02, 0, 0, 0, _winSillCol, 0, 0.75, 0.5, 0.0);
               addTrans(MESH_CUBE,  o.x, o.y + 0.52, o.z, 0.92, 0.84, 0.92, 0, 0, 0, rgb, Math.max(0.55, em), 0.08, 0.08, 5.0);
             } else if (o.kind === "barrel") {
-              // Smooth cylindrical explosive steel fuel drum + yellow warning stripe!
-              const ghO = (state.gameType === "br" || state.gameType === "infinite") ? terrainH(o.x, o.z) : 0;
+              const ghO = o._gh !== undefined ? o._gh : (o._gh = ((state.gameType === "br" || state.gameType === "infinite") ? terrainH(o.x, o.z) : 0));
               if (!inFrustum(o.x, ghO + 0.85, o.z, 3.0)) continue;
               addOpaque(MESH_CYL, o.x, ghO + 0.82, o.z, 1.02, 1.62, 1.02, 0, 0, 0, rgb, em, 0.26, 0.25, 1.0);
-              addOpaque(MESH_CYL, o.x, ghO + 0.92, o.z, 1.06, 0.34, 1.06, 0, 0, 0, [0.98, 0.80, 0.16], 0.22, 0.22, 0.18, 1.0);
+              addOpaque(MESH_CYL, o.x, ghO + 0.92, o.z, 1.06, 0.34, 1.06, 0, 0, 0, _barrelStripe, 0.22, 0.22, 0.18, 1.0);
             } else if (o.kind === "crate") {
-              // Beveled supply chest
-              const ghO = (state.gameType === "br" || state.gameType === "infinite") ? terrainH(o.x, o.z) : 0;
+              const ghO = o._gh !== undefined ? o._gh : (o._gh = ((state.gameType === "br" || state.gameType === "infinite") ? terrainH(o.x, o.z) : 0));
               if (!inFrustum(o.x, ghO + o.y + 0.52, o.z, 3.0)) continue;
               addOpaque(MESH_BEVEL, o.x, ghO + o.y + 0.52, o.z, 1.04, 1.04, 1.04, 0, 0.18, 0, rgb, em, 0.74, 0.65, 0.0);
             } else {
               if (!inFrustum(o.x, o.y + 0.5, o.z, 4.2)) continue;
-              // Smooth continuous cottage plaster/masonry walls (1.01 scale fuses segments seamlessly!)
               addOpaque(MESH_CUBE, o.x, o.y + 0.5, o.z, 1.01, 1.01, 1.01, 0, 0, 0, rgb, em, 0.84, 0.72, 0.0);
             }
           }
@@ -10311,57 +10329,57 @@
             const spanZ = (hs.ridgeZ ? hs.d : hs.w) + 0.85;
             const roofH = 2.15;
             addOpaque(MESH_ROOF, hs.cx, hs.wallH + roofH * 0.5 - 0.04, hs.cz, spanX, roofH, spanZ, 0, rotY, 0, hs.roofCol, 0, 0.68, 0.82, 0.0);
-            // Cylindrical terracotta ridge cap along the peak
-            addOpaque(MESH_CYL, hs.cx, hs.wallH + roofH - 0.02, hs.cz, 0.34, spanZ + 0.08, 0.34, Math.PI * 0.5, rotY, 0, [hs.roofCol[0]*0.85, hs.roofCol[1]*0.85, hs.roofCol[2]*0.85], 0, 0.65, 0.6, 0.0);
-            // Round stone cottage chimney
-            addOpaque(MESH_CYL, hs.cx + hs.w * 0.22, hs.wallH + roofH * 0.78, hs.cz - hs.d * 0.18, 0.78, 1.75, 0.78, 0, 0, 0, [0.58, 0.55, 0.51], 0, 0.82, 0.75, 0.0);
+            addOpaque(MESH_CYL, hs.cx, hs.wallH + roofH - 0.02, hs.cz, 0.34, spanZ + 0.08, 0.34, Math.PI * 0.5, rotY, 0, tintRgb(_tmpC1, hs.roofCol, 0.85, 0.85, 0.85), 0, 0.65, 0.6, 0.0);
+            addOpaque(MESH_CYL, hs.cx + hs.w * 0.22, hs.wallH + roofH * 0.78, hs.cz - hs.d * 0.18, 0.78, 1.75, 0.78, 0, 0, 0, _chimneyCol, 0, 0.82, 0.75, 0.0);
           }
 
           // ---- 6) NON-CUBIC MEADOW SCENERY: BUSHES, MOSSY BOULDERS, STREETLAMPS & 3D SWAYING GRASS! ----
           if (state.meadowProps) {
             const { grassField, bushes, boulders, streetlamps } = state.meadowProps;
 
-            // Organic rounded garden bushes (frustum culled + distance LOD)
+            // Organic rounded garden bushes (cached terrainH + zero-GC _emitYOff + frustum culling & LOD)
             const bushDist = isEco ? 70 : 110;
             for (const bu of bushes) {
               if (Math.abs(bu.x - camX) > bushDist || Math.abs(bu.z - camZ) > bushDist) continue;
-              const gh = terrainH(bu.x, bu.z);
+              const gh = bu._gh !== undefined ? bu._gh : (bu._gh = terrainH(bu.x, bu.z));
               if (!inFrustum(bu.x, gh + bu.s * 0.5, bu.z, bu.s * 1.6 + 2.0)) continue;
-              const addOpaque = (m, x, y, z, ...a) => rawAddOpaque(m, x, y + gh, z, ...a);
+              _emitYOff = gh;
               addOpaque(MESH_SPHERE, bu.x, bu.s * 0.42, bu.z, bu.s * 1.45, bu.s * 0.95, bu.s * 1.35, 0, 0, 0, bu.col, 0, 0.80, 0.82, 2.0);
               if (!isEco) {
                 const dEye2 = (bu.x - eyeX) * (bu.x - eyeX) + (bu.z - eyeZ) * (bu.z - eyeZ);
-                if (dEye2 < 4225) { // < 65u: second foliage lobe
-                  addOpaque(MESH_SPHERE, bu.x + bu.s * 0.45, bu.s * 0.34, bu.z + bu.s * 0.32, bu.s * 1.0, bu.s * 0.76, bu.s * 1.0, 0, 0, 0, [bu.col[0]*1.1, bu.col[1]*1.1, bu.col[2]*1.05], 0, 0.80, 0.82, 2.0);
+                if (dEye2 < 4225) {
+                  addOpaque(MESH_SPHERE, bu.x + bu.s * 0.45, bu.s * 0.34, bu.z + bu.s * 0.32, bu.s * 1.0, bu.s * 0.76, bu.s * 1.0, 0, 0, 0, tintRgb(_tmpC1, bu.col, 1.1, 1.1, 1.05), 0, 0.80, 0.82, 2.0);
                 }
               }
+              _emitYOff = 0;
             }
 
-            // Smooth rounded mossy / desert sandstone boulders (frustum culled)
+            // Smooth rounded mossy / desert sandstone boulders (cached terrainH + zero-GC)
             const boulderDist = isEco ? 90 : 130;
             for (const bo of boulders) {
               if (Math.abs(bo.x - camX) > boulderDist || Math.abs(bo.z - camZ) > boulderDist) continue;
-              const gh = terrainH(bo.x, bo.z);
+              const gh = bo._gh !== undefined ? bo._gh : (bo._gh = terrainH(bo.x, bo.z));
               if (!inFrustum(bo.x, gh + bo.sy * 0.35, bo.z, Math.max(bo.sx, bo.sz) + 2.5)) continue;
-              const addOpaque = (m, x, y, z, ...a) => rawAddOpaque(m, x, y + gh, z, ...a);
-              const s = bo.shade;
-              const bCol = bo.col || [s, s * 0.98, s * 0.92];
+              _emitYOff = gh;
+              let bCol = bo.col;
+              if (!bCol) { const s = bo.shade; _tmpC1[0] = s; _tmpC1[1] = s * 0.98; _tmpC1[2] = s * 0.92; bCol = _tmpC1; }
               addOpaque(MESH_SPHERE, bo.x, bo.sy * 0.35, bo.z, bo.sx, bo.sy, bo.sz, 0.15, bo.rot, 0.1, bCol, 0, 0.84, 0.90, 0.0);
+              _emitYOff = 0;
             }
 
-            // Graceful European Wrought-Iron Roadside Streetlamps! (frustum culled + distance LOD)
+            // Graceful European Wrought-Iron Roadside Streetlamps! (cached terrainH + zero-GC + LOD)
             const poleCol = [0.16, 0.18, 0.21];
             const lampGlow = isDark > 0.5 ? [1.0, 0.86, 0.50] : [1.0, 0.96, 0.82];
             const lampEm = isDark > 0.5 ? 0.98 : 0.45;
             const lampDist = isEco ? 80 : 115;
             for (const sl of streetlamps) {
               if (Math.abs(sl.x - camX) > lampDist || Math.abs(sl.z - camZ) > lampDist) continue;
-              const gh = terrainH(sl.x, sl.z);
+              const gh = sl._gh !== undefined ? sl._gh : (sl._gh = terrainH(sl.x, sl.z));
               if (!inFrustum(sl.x, gh + 2.8, sl.z, 4.5)) continue;
-              const addOpaque = (m, x, y, z, ...a) => rawAddOpaque(m, x, y + gh, z, ...a);
+              _emitYOff = gh;
               const dEye2 = (sl.x - eyeX) * (sl.x - eyeX) + (sl.z - eyeZ) * (sl.z - eyeZ);
               const ax = -Math.sin(sl.yaw) * 0.65, az = -Math.cos(sl.yaw) * 0.65;
-              if (isEco || dEye2 > 5625) { // Eco or > 75u: simplified pole + bulb LOD
+              if (isEco || dEye2 > 5625) {
                 addOpaque(MESH_CYL, sl.x, 2.75, sl.z, 0.18, 5.1, 0.18, 0, 0, 0, poleCol, 0, 0.35, 0.2, 1.0);
                 addOpaque(MESH_SPHERE, sl.x + ax, 4.92, sl.z + az, 0.52, 0.58, 0.52, 0, 0, 0, lampGlow, lampEm, 0.12, 0.05, 1.0);
               } else {
@@ -10371,6 +10389,7 @@
                 addOpaque(MESH_CONE, sl.x + ax, 5.26, sl.z + az, 0.72, 0.28, 0.72, 0, 0, 0, poleCol, 0, 0.35, 0.2, 1.0);
                 addOpaque(MESH_SPHERE, sl.x + ax, 4.92, sl.z + az, 0.52, 0.58, 0.52, 0, 0, 0, lampGlow, lampEm, 0.12, 0.05, 1.0);
               }
+              _emitYOff = 0;
             }
 
             // Lush 3D Wind-Swaying Meadow Grass Tufts & Wildflowers (skipped in Eco mobile mode for huge overdraw savings!)
@@ -10389,7 +10408,7 @@
                   if (Math.abs(dx) > grassRange || Math.abs(dz) > grassRange) continue;
                   const d = Math.hypot(dx, dz);
                   if (d > grassRange) continue;
-                  const gy = terrainH(g.x, g.z);
+                  const gy = g._gy !== undefined ? g._gy : (g._gy = terrainH(g.x, g.z));
                   if (!inFrustum(g.x, gy + 0.5, g.z, 2.2)) continue;
                   const fade = d > grassFadeStart ? (1.0 - (d - grassFadeStart) / (grassRange - grassFadeStart)) : 1.0;
                   if (fade <= 0.05) continue;
@@ -10405,36 +10424,39 @@
           // ---- 6b) CITY SKYSCRAPERS (CONQUEST & 1V1) + DESERT ROCKS & STORM WALL (BATTLE ROYALE) ----
           if (state.gameType === "conquest" || state.gameType === "duel" || state.gameType === "br") {
             const winEm = isDark > 0.5 ? 0.75 : 0.25;
+            const _deadBldCol = [0.58, 0.48, 0.36], _spireMetal = [0.72, 0.76, 0.82], _spireLight = [1.0, 0.22, 0.22];
             for (const b of state.buildings) {
               if (Math.abs(b.x - camX) > ecoBldDist || Math.abs(b.z - camZ) > ecoBldDist) continue;
               const bRad = Math.max(b.w, b.d, b.h) * 0.75 + 14.0;
               if (!inFrustum(b.x, b.h * 0.5, b.z, bRad)) continue;
               if (!b.alive) {
-                const ghDead = state.gameType === "br" ? terrainH(b.x, b.z) : 0;
-                addOpaque(MESH_SPHERE, b.x, ghDead + 0.45, b.z, b.w * 0.88, 1.1, b.d * 0.88, 0, 0.2, 0, [0.58, 0.48, 0.36], 0, 0.92, 0.85, 0.0);
+                const ghDead = b._ghDead !== undefined ? b._ghDead : (b._ghDead = (state.gameType === "br" ? terrainH(b.x, b.z) : 0));
+                addOpaque(MESH_SPHERE, b.x, ghDead + 0.45, b.z, b.w * 0.88, 1.1, b.d * 0.88, 0, 0.2, 0, _deadBldCol, 0, 0.92, 0.85, 0.0);
                 continue;
               }
               const dmgDim = b.hp < b.maxHp ? (0.78 + 0.22 * (b.hp / b.maxHp)) : 1.0;
-              const col = b.flash > 0 ? [1, 1, 1] : [b.col[0] * dmgDim, b.col[1] * dmgDim, b.col[2] * dmgDim];
-              const baseCol = b.flash > 0 ? [1, 1, 1] : [col[0] * 0.76, col[1] * 0.76, col[2] * 0.76];
+              const col = b.flash > 0 ? _RGB_WHITE : tintRgb(_tmpC1, b.col, dmgDim, dmgDim, dmgDim);
+              const baseCol = b.flash > 0 ? _RGB_WHITE : tintRgb(_tmpC2, col, 0.76, 0.76, 0.76);
               const em = b.flash > 0 ? 0.6 : 0;
               const dEye2 = (b.x - eyeX) * (b.x - eyeX) + (b.z - eyeZ) * (b.z - eyeZ);
-              const farBld = dEye2 > ecoBldLod2; // > 95u (Eco) / 145u: skip window-band detail strips
+              const farBld = dEye2 > ecoBldLod2;
 
               if (b.tier === "rock") {
-                // Sculpted Organic Desert Sandstone Rock Formation / Mesa Outcrop firmly anchored in dune slopes
-                const ghC = terrainH(b.x, b.z);
-                const ghMin = Math.min(
-                  ghC,
-                  terrainH(b.x + b.w * 0.42, b.z),
-                  terrainH(b.x - b.w * 0.42, b.z),
-                  terrainH(b.x, b.z + b.d * 0.42),
-                  terrainH(b.x, b.z - b.d * 0.42)
-                );
-                const ghR = ghMin - 0.65;
+                // Sculpted Organic Desert Sandstone Rock Formation (5x terrainH cached once!)
+                let ghR = b._ghR;
+                if (ghR === undefined) {
+                  const ghMin = Math.min(
+                    terrainH(b.x, b.z),
+                    terrainH(b.x + b.w * 0.42, b.z),
+                    terrainH(b.x - b.w * 0.42, b.z),
+                    terrainH(b.x, b.z + b.d * 0.42),
+                    terrainH(b.x, b.z - b.d * 0.42)
+                  );
+                  ghR = b._ghR = ghMin - 0.65;
+                }
                 const rot = b.rot || 0;
                 const cr = Math.cos(rot), sr = Math.sin(rot);
-                const capCol = b.flash > 0 ? [1, 1, 1] : (b.roofCol || [col[0] * 1.12, col[1] * 1.06, col[2] * 0.96]);
+                const capCol = b.flash > 0 ? _RGB_WHITE : (b.roofCol || tintRgb(_tmpC3, col, 1.12, 1.06, 0.96));
                 addOpaque(MESH_BEVEL, b.x, ghR + b.h * 0.34, b.z, b.w * 1.05, b.h * 0.85, b.d * 1.02, 0.04, rot, -0.04, col, em, 0.90, 0.85, 0.0);
                 if (!farBld) {
                   addOpaque(MESH_SPHERE, b.x + cr * b.w * 0.26, ghR + b.h * 0.26, b.z + sr * b.d * 0.24, b.w * 0.82, b.h * 0.72, b.d * 0.78, 0.10, rot + 0.9, -0.06, baseCol, em, 0.92, 0.88, 0.0);
@@ -10450,7 +10472,7 @@
                 addOpaque(MESH_CUBE, b.x, podH * 0.5, b.z, b.w * 1.04, podH, b.d * 1.04, 0, 0, 0, baseCol, em, 0.60, 0.45, 0.0);
                 addOpaque(MESH_CUBE, b.x, podH + mainH * 0.5, b.z, b.w, mainH, b.d, 0, 0, 0, col, em, 0.28, 0.25, 1.0);
                 if (topH > 1.5) {
-                  addOpaque(MESH_CUBE, b.x, podH + mainH + topH * 0.5, b.z, b.w * 0.72, topH, b.d * 0.72, 0, 0, 0, [col[0]*1.08, col[1]*1.08, col[2]*1.10], em, 0.24, 0.22, 1.0);
+                  addOpaque(MESH_CUBE, b.x, podH + mainH + topH * 0.5, b.z, b.w * 0.72, topH, b.d * 0.72, 0, 0, 0, tintRgb(_tmpC3, col, 1.08, 1.08, 1.10), em, 0.24, 0.22, 1.0);
                 }
                 if (!farBld) {
                   const floors = Math.min(7, Math.max(3, Math.floor(mainH / 4.2)));
@@ -10461,8 +10483,8 @@
                 }
                 addOpaque(MESH_CUBE, b.x, b.h + 0.35, b.z, b.w * 0.76, 0.7, b.d * 0.76, 0, 0, 0, b.roofCol, 0, 0.6, 0.4, 0.0);
                 if (b.hasSpire) {
-                  addOpaque(MESH_CYL, b.x, b.h + 4.5, b.z, 0.42, 8.6, 0.42, 0, 0, 0, [0.72, 0.76, 0.82], 0, 0.3, 0.2, 1.0);
-                  addOpaque(MESH_SPHERE, b.x, b.h + 8.9, b.z, 0.62, 0.62, 0.62, 0, 0, 0, [1.0, 0.22, 0.22], 0.95, 0.1, 0, 1.0);
+                  addOpaque(MESH_CYL, b.x, b.h + 4.5, b.z, 0.42, 8.6, 0.42, 0, 0, 0, _spireMetal, 0, 0.3, 0.2, 1.0);
+                  addOpaque(MESH_SPHERE, b.x, b.h + 8.9, b.z, 0.62, 0.62, 0.62, 0, 0, 0, _spireLight, 0.95, 0.1, 0, 1.0);
                 }
               } else if (b.tier === "midrise") {
                 addOpaque(MESH_CUBE, b.x, b.h * 0.5, b.z, b.w, b.h, b.d, 0, 0, 0, col, em, 0.72, 0.52, 0.0);
@@ -10494,6 +10516,7 @@
               const segs = 32;
               const segW = (2 * Math.PI * zn.r) / segs + 1.4;
               const pulse = 0.5 + 0.5 * Math.sin(state.time * 4.5);
+              _tmpC1[0] = 0.96; _tmpC1[1] = 0.38 + pulse * 0.12; _tmpC1[2] = 0.12;
               for (let k = 0; k < segs; k++) {
                 const a = (k / segs) * Math.PI * 2;
                 const sx = zn.x + Math.cos(a) * zn.r;
@@ -10501,7 +10524,7 @@
                 if (Math.abs(sx - camX) > 220 || Math.abs(sz - camZ) > 220) continue;
                 const ghZ = terrainH(sx, sz);
                 if (!inFrustum(sx, ghZ + 11.0, sz, segW * 0.65 + 14.0)) continue;
-                addTrans(MESH_CUBE, sx, ghZ + 11.0, sz, 0.7, 24.0, segW, 0, -a, 0, [0.96, 0.38 + pulse * 0.12, 0.12], 0.58 + pulse * 0.14, 0.2, 0.05, 5.0);
+                addTrans(MESH_CUBE, sx, ghZ + 11.0, sz, 0.7, 24.0, segW, 0, -a, 0, _tmpC1, 0.58 + pulse * 0.14, 0.2, 0.05, 5.0);
               }
             }
 
@@ -10520,11 +10543,11 @@
                 }
               }
 
-              // 7 Capture Zones (A..G): glowing capture ring + tall flagpole + rising flag + beacon orb
+              // 7 Capture Zones (A..G): cached terrainH + glowing capture ring + tall flagpole + rising flag + beacon orb
               const pulse = 0.5 + 0.5 * Math.sin(state.time * 6.0);
               for (const cp of state.capturePoints) {
                 if (Math.abs(cp.x - camX) > 320 || Math.abs(cp.z - camZ) > 320) continue;
-                const gh = terrainH(cp.x, cp.z);
+                const gh = cp._gh !== undefined ? cp._gh : (cp._gh = terrainH(cp.x, cp.z));
                 if (!inFrustum(cp.x, gh + 8.0, cp.z, cp.radius + 12.0)) continue;
                 const col = cp.contested
                   ? [1.0, 0.68, 0.12]
