@@ -115,6 +115,18 @@
       background: var(--border);
       border-radius: 99px;
     }
+    /* Ultra-compact mobile landscape layout (when Chrome address/tab bars leave ~220-380px height) */
+    @media (max-height: 460px) and (pointer: coarse) {
+      #topBar { min-height: 34px !important; padding-top: 2px !important; padding-bottom: 2px !important; }
+      #topBar button, #topBar .h-8 { height: 28px !important; }
+      #mobileIntegrity { top: 4px !important; padding-top: 2px !important; padding-bottom: 2px !important; }
+      #joyMoveZone, #joyAimZone { width: 84px !important; height: 84px !important; bottom: 8px !important; }
+      #joyMoveZone { left: 10px !important; }
+      #joyAimZone { right: 10px !important; }
+      #joyMoveKnob, #joyAimKnob { width: 38px !important; height: 38px !important; }
+      #touchActionCol { bottom: 10px !important; right: 104px !important; flex-direction: row !important; align-items: center !important; gap: 6px !important; }
+      #touchActionCol button { padding: 6px 10px !important; font-size: 11px !important; }
+    }
   </style>
 </head>
 <body class="bg-[var(--background)] text-[var(--foreground)] antialiased flex flex-col w-screen overflow-hidden" style="height:100dvh;">
@@ -222,6 +234,23 @@
       <button id="btnGraphics" type="button" title="Qualité graphique (Ultra / Perf / Éco)"
         class="inline-flex h-8 px-2 items-center justify-center rounded-md bg-[var(--background)] border border-[var(--border)] text-[11px] sm:text-xs font-bold text-[var(--primary)] whitespace-nowrap hover:opacity-85">
         <span id="gfxLabel">Ultra</span>
+      </button>
+
+      <!-- Fullscreen Toggle (essential on mobile browsers to hide Chrome bars) -->
+      <button id="btnFullscreen" type="button" title="Plein écran" aria-label="Plein écran"
+        class="h-8 w-8 inline-flex items-center justify-center rounded-md bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] shrink-0 hover:border-[var(--primary)] hover:text-[var(--primary)]">
+        <svg id="iconFsEnter" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 3 21 3 21 9"></polyline>
+          <polyline points="9 21 3 21 3 15"></polyline>
+          <line x1="21" y1="3" x2="14" y2="10"></line>
+          <line x1="3" y1="21" x2="10" y2="14"></line>
+        </svg>
+        <svg id="iconFsExit" class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="4 14 10 14 10 20"></polyline>
+          <polyline points="20 10 14 10 14 4"></polyline>
+          <line x1="14" y1="10" x2="21" y2="3"></line>
+          <line x1="3" y1="21" x2="10" y2="14"></line>
+        </svg>
       </button>
 
       <!-- Sound Toggle -->
@@ -425,7 +454,7 @@
         <span class="pointer-events-none absolute bottom-1.5 text-[9px] font-extrabold uppercase tracking-wider text-amber-200/95 drop-shadow">VISER / TIRER</span>
         <div id="joyAimKnob" class="w-12 h-12 rounded-full bg-amber-400/95 border-2 border-white/90 shadow-lg"></div>
       </div>
-      <div class="pointer-events-none absolute bottom-36 sm:bottom-40 right-4 flex flex-col items-end gap-2">
+      <div id="touchActionCol" class="pointer-events-none absolute bottom-36 sm:bottom-40 right-4 flex flex-col items-end gap-2">
         <button id="btnTouchGraft" type="button" class="hidden pointer-events-auto px-3.5 py-2 rounded-full bg-emerald-500 border border-white/70 text-white font-extrabold text-xs shadow-lg active:scale-95">
           GREFFER
         </button>
@@ -3661,9 +3690,9 @@
           kills: 0, grafted: 0, tier: 1, spawnTimer: 0, startTime: 0,
           roomCode: "", autoGraft: false, salvage: [], nextEnemyId: 1, nextWreckId: 1,
         },
-        cam2Eye: [455, 26, 26],
+        cam2Eye: [455, 22, 32],
         cam2Target: [455, 1, 0],
-        cam2: { yaw: 0, pitch: 0.91, dist: 38.5, targetDist: 38.5 },
+        cam2: { yaw: 0, pitch: 0.56, dist: 34.0, targetDist: 34.0 },
         meadowProps: null,
         projectiles: [],
         debris: [],
@@ -3671,14 +3700,14 @@
         particles: [],
         popups: [],
 
-        // 3D Camera (Combat + smooth zoom & right-click orbit)
-        camEye: [0, 26, 26],
+        // 3D Camera (Combat + smooth zoom & right-click/touch orbit)
+        camEye: [0, 22, 32],
         camTarget: [0, 1, 0],
         cam: {
           yaw: 0,
-          pitch: 0.91,
-          dist: 38.5,
-          targetDist: 38.5,
+          pitch: 0.56,
+          dist: 34.0,
+          targetDist: 34.0,
           fpsPitch: -0.04,
           fpsFov: 56,
           fpsTargetFov: 56,
@@ -10880,15 +10909,15 @@
 
           // Tactical Minimap Radar (top-left compact radar on touch mobile so it never overlaps joysticks; bottom-right on desktop)
           const isTouchOn = touchControls && !touchControls.classList.contains("hidden");
-          if (isTouchOn || viewW >= 480) {
+          if ((isTouchOn && viewH >= 275) || (!isTouchOn && viewW >= 480)) {
             const mapW = isTouchOn
-              ? (viewW < 500 ? 96 : 112)
+              ? (viewW < 500 ? 94 : (viewH < 360 ? 88 : 108))
               : (state.gameType === "conquest" ? 210 : 190);
             const mapH = Math.round(mapW * (ARENA_H / ARENA_W));
             const mx0 = isTouchOn
               ? 12
               : ((state.gameType === "conquest" && state.mpMode === "split") ? Math.round((viewW - mapW) * 0.5) : (viewW - mapW - 14));
-            const my0 = isTouchOn ? 46 : (viewH - mapH - 14);
+            const my0 = isTouchOn ? (viewH < 360 ? 32 : 46) : (viewH - mapH - 14);
             const toMapX = (wx) => mx0 + ((wx + HALF_W) / ARENA_W) * mapW;
             const toMapY = (wz) => my0 + ((wz + HALF_H) / ARENA_H) * mapH;
             const sx = mapW / ARENA_W;
@@ -11802,11 +11831,11 @@
           state.cam.fpsLastMouseX = null;
           state.cam.fpsLastMouseY = null;
         } else if (state.camMode === "chase") {
-          state.cam.pitch = 0.66;
-          state.cam.targetDist = 25.5;
+          state.cam.pitch = 0.40;
+          state.cam.targetDist = 23.0;
         } else {
-          state.cam.pitch = 0.91;
-          state.cam.targetDist = 38.5;
+          state.cam.pitch = 0.56;
+          state.cam.targetDist = 34.0;
         }
         syncCamButtonsUI();
       }
@@ -11869,8 +11898,8 @@
               state.cam.fpsTargetFov = 56;
             } else {
               state.cam.yaw = 0;
-              state.cam.pitch = state.camMode === "chase" ? 0.66 : 0.91;
-              state.cam.targetDist = state.camMode === "chase" ? 25.5 : 38.5;
+              state.cam.pitch = state.camMode === "chase" ? 0.40 : 0.56;
+              state.cam.targetDist = state.camMode === "chase" ? 23.0 : 34.0;
             }
           } else if (state.mode === "editor") {
             state.ed.yaw = 0.62;
@@ -12100,49 +12129,69 @@
         }
       }, { passive: true });
 
-      // Mobile 3D Editor & Combat Touch Gestures on Canvas (1-finger tap=place/erase, 1-finger drag=orbit, 2-finger pinch=zoom)
-      let touchNav = { mode: "none", x0: 0, y0: 0, lx: 0, ly: 0, moved: false, pinchD: 0 };
+      // Mobile 3D Editor & Combat Touch Gestures on Canvas (1-finger drag=orbit camera, 2-finger pinch=zoom; editor tap=place/erase)
+      let touchNav = { mode: "none", id: null, x0: 0, y0: 0, lx: 0, ly: 0, moved: false, pinchD: 0 };
       glCanvas.addEventListener("touchstart", (e) => {
         if (state.mode !== "editor" && state.mode !== "playing") return;
         e.preventDefault();
         ensureAudio();
-        if (e.touches.length === 2) {
-          const t0 = e.touches[0], t1 = e.touches[1];
+        const tt = e.targetTouches;
+        if (tt.length >= 2) {
+          const t0 = tt[0], t1 = tt[1];
           touchNav.mode = "pinch";
+          touchNav.id = null;
           touchNav.pinchD = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
           touchNav.moved = true;
-        } else if (e.touches.length === 1 && state.mode === "editor") {
-          const t = e.touches[0];
+        } else if (tt.length === 1) {
+          const t = tt[0];
           touchNav.mode = "orbit";
+          touchNav.id = t.identifier;
           touchNav.x0 = touchNav.lx = t.clientX;
           touchNav.y0 = touchNav.ly = t.clientY;
           touchNav.moved = false;
-          const r = glCanvas.getBoundingClientRect();
-          state.mouse.x = t.clientX - r.left;
-          state.mouse.y = t.clientY - r.top;
+          if (state.mode === "editor") {
+            const r = glCanvas.getBoundingClientRect();
+            state.mouse.x = t.clientX - r.left;
+            state.mouse.y = t.clientY - r.top;
+          }
         }
       }, { passive: false });
 
       glCanvas.addEventListener("touchmove", (e) => {
         if (state.mode !== "editor" && state.mode !== "playing") return;
         e.preventDefault();
-        if (e.touches.length === 2 && touchNav.mode === "pinch") {
-          const t0 = e.touches[0], t1 = e.touches[1];
+        const tt = e.targetTouches;
+        if (tt.length >= 2 && touchNav.mode === "pinch") {
+          const t0 = tt[0], t1 = tt[1];
           const d = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
           if (touchNav.pinchD > 10) {
             const ratio = Math.max(0.85, Math.min(1.18, touchNav.pinchD / d));
             applyZoomFactor(ratio);
           }
           touchNav.pinchD = d;
-        } else if (e.touches.length === 1 && touchNav.mode === "orbit" && state.mode === "editor") {
-          const t = e.touches[0];
+        } else if (touchNav.mode === "orbit" && tt.length >= 1) {
+          let t = tt[0];
+          if (touchNav.id !== null) {
+            for (let i = 0; i < tt.length; i++) { if (tt[i].identifier === touchNav.id) { t = tt[i]; break; } }
+          }
           const dx = t.clientX - touchNav.lx;
           const dy = t.clientY - touchNav.ly;
           touchNav.lx = t.clientX; touchNav.ly = t.clientY;
-          if (Math.hypot(t.clientX - touchNav.x0, t.clientY - touchNav.y0) > 10) touchNav.moved = true;
+          if (Math.hypot(t.clientX - touchNav.x0, t.clientY - touchNav.y0) > 6) touchNav.moved = true;
           if (touchNav.moved) {
-            state.ed.yaw -= dx * 0.008;
-            state.ed.pitch = Math.max(0.16, Math.min(1.38, state.ed.pitch + dy * 0.007));
+            if (state.mode === "editor") {
+              state.ed.yaw -= dx * 0.008;
+              state.ed.pitch = Math.max(0.16, Math.min(1.38, state.ed.pitch + dy * 0.007));
+            } else if (state.mode === "playing") {
+              if (state.camMode === "fps") {
+                const ownerT = (MP.role === "guest" && state.player2) ? state.player2 : state.player;
+                if (ownerT) ownerT.aimYaw -= dx * 0.0065;
+                state.cam.fpsPitch = Math.max(-0.28, Math.min(0.42, state.cam.fpsPitch - dy * 0.0045));
+              } else {
+                state.cam.yaw -= dx * 0.0075;
+                state.cam.pitch = Math.max(0.22, Math.min(1.32, state.cam.pitch + dy * 0.006));
+              }
+            }
           }
         }
       }, { passive: false });
@@ -12162,7 +12211,7 @@
             editorPaintAt(state.ed.hoverBlock.x, state.ed.hoverBlock.y, state.ed.hoverBlock.z);
           }
         }
-        if (e.touches.length === 0) touchNav.mode = "none";
+        if (e.targetTouches.length === 0) { touchNav.mode = "none"; touchNav.id = null; }
       }, { passive: true });
 
       // Editor UI buttons
@@ -12578,6 +12627,37 @@
         iconSoundOff.classList.toggle("hidden", soundEnabled);
         if (soundEnabled) { ensureAudio(); playSound("pickup"); }
       });
+
+      const btnFullscreen = document.getElementById("btnFullscreen");
+      const iconFsEnter = document.getElementById("iconFsEnter");
+      const iconFsExit = document.getElementById("iconFsExit");
+      function syncFullscreenUI() {
+        const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+        if (iconFsEnter) iconFsEnter.classList.toggle("hidden", isFs);
+        if (iconFsExit) iconFsExit.classList.toggle("hidden", !isFs);
+        setTimeout(resize, 80);
+      }
+      if (btnFullscreen) {
+        btnFullscreen.addEventListener("click", async () => {
+          try {
+            const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+            if (!isFs) {
+              const el = document.documentElement;
+              if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: "hide" });
+              else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+              if (isTouchMobile && screen.orientation && screen.orientation.lock) {
+                screen.orientation.lock("landscape").catch(() => {});
+              }
+            } else {
+              if (document.exitFullscreen) await document.exitFullscreen();
+              else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+            }
+          } catch {}
+          syncFullscreenUI();
+        });
+      }
+      document.addEventListener("fullscreenchange", syncFullscreenUI);
+      document.addEventListener("webkitfullscreenchange", syncFullscreenUI);
 
       diffNormal.addEventListener("click", () => {
         state.difficulty = "normal";
