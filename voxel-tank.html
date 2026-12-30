@@ -2290,12 +2290,13 @@
         return out;
       }
 
-      const isTouchMobile = (("ontouchstart" in window) || (navigator.maxTouchPoints > 0)) && Math.min(window.screen.width || 999, window.screen.height || 999) <= 920;
+      const isTouchMobile = ((("ontouchstart" in window) || (navigator.maxTouchPoints > 0)) && Math.min(window.screen.width || 999, window.screen.height || 999) <= 920)
+        || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
       const isLowEndDevice = isTouchMobile
         || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4)
         || (navigator.deviceMemory && navigator.deviceMemory <= 4);
       const glOpts = {
-        antialias: !isLowEndDevice,
+        antialias: !isTouchMobile && !isLowEndDevice,
         alpha: false,
         powerPreference: "high-performance",
         preserveDrawingBuffer: false,
@@ -9711,9 +9712,9 @@
         const rawDpr = window.devicePixelRatio || 1;
         dpr = Math.min(isLowEndDevice ? 1.5 : 2, rawDpr);
         const gfx = state.graphics || "ultra";
-        const maxGlDpr = gfx === "eco" ? 1.15 : (gfx === "perf" ? 1.35 : (isTouchMobile ? 1.25 : 1.75));
+        const maxGlDpr = gfx === "eco" ? (isTouchMobile ? 0.92 : 1.05) : (gfx === "perf" ? 1.35 : (isTouchMobile ? 1.25 : 1.75));
         const resMult = gfx === "ultra" ? 1.0 : dynResScale;
-        glDpr = Math.max(0.65, Math.min(maxGlDpr, rawDpr) * resMult);
+        glDpr = Math.max(0.45, Math.min(maxGlDpr, rawDpr) * resMult);
         viewW = Math.max(300, Math.floor(rect.width));
         viewH = Math.max(240, Math.floor(rect.height));
         glCanvas.width = Math.max(240, Math.floor(viewW * glDpr));
@@ -13820,8 +13821,8 @@
           if (rustEngineBadge) rustEngineBadge.textContent = (RUST_ENGINE.ready ? "🦀 Rust WASM • " : "JS • ") + fps + " FPS";
           // Auto-Adaptive Dynamic Resolution for smooth gameplay on budget phones
           if (state.mode === "playing" && state.graphics !== "ultra") {
-            if (fps < 32 && dynResScale > 0.68) {
-              dynResScale = Math.max(0.68, +(dynResScale - 0.10).toFixed(2));
+            if (fps < 36 && dynResScale > 0.50) {
+              dynResScale = Math.max(0.50, +(dynResScale - 0.10).toFixed(2));
               highFpsStreak = 0;
               resize();
             } else if (fps >= 54 && dynResScale < 1.0) {
