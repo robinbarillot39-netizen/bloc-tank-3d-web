@@ -8191,13 +8191,25 @@
           if (state.keys.has("KeyD") || (!isSplit && state.keys.has("ArrowRight"))) inX += 1;
         }
 
-        if (state.touch.active && (Math.abs(state.touch.moveX) > 0.1 || Math.abs(state.touch.moveY) > 0.1)) {
-          inX = state.touch.moveX;
-          inZ = state.touch.moveY;
+        let touchMoveMag = 0;
+        if (state.touch.active) {
+          // Smooth low-pass filter on raw touchscreen coordinates to eliminate digitizer jitter
+          const sf = Math.min(1, dt * 24);
+          state.touch.smMoveX = (state.touch.smMoveX || 0) + (state.touch.moveX - (state.touch.smMoveX || 0)) * sf;
+          state.touch.smMoveY = (state.touch.smMoveY || 0) + (state.touch.moveY - (state.touch.smMoveY || 0)) * sf;
+          state.touch.smAimX  = (state.touch.smAimX  || 0) + (state.touch.aimX  - (state.touch.smAimX  || 0)) * sf;
+          state.touch.smAimY  = (state.touch.smAimY  || 0) + (state.touch.aimY  - (state.touch.smAimY  || 0)) * sf;
+          const rawM = Math.hypot(state.touch.smMoveX, state.touch.smMoveY);
+          if (rawM > 0.06) {
+            // Smooth radial deadzone + gentle analog curve for precise slow & fast driving
+            touchMoveMag = Math.min(1.0, Math.pow((rawM - 0.06) / 0.94, 1.2));
+            inX = (state.touch.smMoveX / rawM) * touchMoveMag;
+            inZ = (state.touch.smMoveY / rawM) * touchMoveMag;
+          }
         }
 
         const inLen = Math.hypot(inX, inZ);
-        if (inLen > 0.01) { inX /= inLen; inZ /= inLen; }
+        if (inLen > 1.0) { inX /= inLen; inZ /= inLen; }
         const refYaw = state.camMode === "fps" ? p.aimYaw : state.cam.yaw;
         const camCos = Math.cos(refYaw), camSin = Math.sin(refYaw);
         const mx = inX * camCos + inZ * camSin;
@@ -8220,8 +8232,9 @@
             spawnSmoke(p.x - p.dashDirX * 1.8, 0.9, p.z - p.dashDirZ * 1.8, [1.0, 0.7, 0.2], 1);
           }
         } else {
-          p.vx += (mx * speed - p.vx) * Math.min(1, dt * 10);
-          p.vz += (mz * speed - p.vz) * Math.min(1, dt * 10);
+          const accelRate = Math.min(1, dt * 13);
+          p.vx += (mx * speed - p.vx) * accelRate;
+          p.vz += (mz * speed - p.vz) * accelRate;
         }
 
         const ox = p.x, oz = p.z;
@@ -8232,7 +8245,8 @@
 
         if (Math.hypot(p.x - ox, p.z - oz) > 0.025) {
           const desiredYaw = Math.atan2(-p.vx, -p.vz);
-          p.yaw = turnToward(p.yaw, desiredYaw, dt * 9.0);
+          const hullDiff = Math.atan2(Math.sin(desiredYaw - p.yaw), Math.cos(desiredYaw - p.yaw));
+          p.yaw += hullDiff * Math.min(1, dt * 11.0);
         }
 
         // Shield / Repair Generator passive block regen
@@ -8258,18 +8272,22 @@
               p.aimYaw -= Math.sign(nx) * edgeRate * 1.85 * dt;
             }
           }
-          if (state.touch.active && Math.abs(state.touch.aimX) > 0.08) {
-            p.aimYaw -= state.touch.aimX * 2.5 * dt;
+          if (state.touch.active && Math.abs(state.touch.smAimX || 0) > 0.06) {
+            const sx = state.touch.smAimX;
+            p.aimYaw -= Math.sign(sx) * Math.pow(Math.abs(sx), 1.35) * 2.8 * dt;
           }
           state.mouse.wx = p.x - Math.sin(p.aimYaw) * 45;
           state.mouse.wz = p.z - Math.cos(p.aimYaw) * 45;
         } else if (state.touch.active) {
-          const aimMag = Math.hypot(state.touch.aimX, state.touch.aimY);
-          if (aimMag > 0.08) {
-            // Camera-relative 360° touch aiming so turning the camera keeps joystick direction intuitive
-            const awx = state.touch.aimX * camCos + state.touch.aimY * camSin;
-            const awz = -state.touch.aimX * camSin + state.touch.aimY * camCos;
-            p.aimYaw = turnToward(p.aimYaw, Math.atan2(-awx, -awz), dt * 18);
+          const ax = state.touch.smAimX || 0, ay = state.touch.smAimY || 0;
+          const aimMag = Math.hypot(ax, ay);
+          if (aimMag > 0.06) {
+            // Silky camera-relative 360° touch aiming with exponential angular smoothing
+            const awx = ax * camCos + ay * camSin;
+            const awz = -ax * camSin + ay * camCos;
+            const targetAim = Math.atan2(-awx, -awz);
+            const aimDiff = Math.atan2(Math.sin(targetAim - p.aimYaw), Math.cos(targetAim - p.aimYaw));
+            p.aimYaw += aimDiff * Math.min(1, dt * 20.0);
           }
           state.mouse.wx = p.x - Math.sin(p.aimYaw) * 32;
           state.mouse.wz = p.z - Math.cos(p.aimYaw) * 32;
@@ -12078,22 +12096,25 @@
       btnZoomIn.addEventListener("click", () => applyZoomFactor(0.84));
       btnZoomOut.addEventListener("click", () => applyZoomFactor(1.19));
 
-      // Touch Joysticks (Combat — bulletproof multi-touch with stale-ID recovery & window tracking)
-      function bindJoystick(zone, knob, onMove, onEnd) {
+      // Touch Joysticks (Combat — GPU-composited 120Hz zero-reflow multi-touch with spring-back & stale-ID recovery)
+      function bindJoystick(zone, knob, onMove, onEnd, glowColor) {
         let tid = null;
+        let cx = 0, cy = 0, maxR = 36;
+        knob.style.willChange = "transform";
+        zone.style.touchAction = "none";
         const resetStick = () => {
           tid = null;
-          knob.style.transform = "translate(0px,0px)";
+          knob.style.transition = "transform 110ms cubic-bezier(0.22, 1, 0.36, 1)";
+          knob.style.transform = "translate3d(0px, 0px, 0) scale(1)";
+          zone.style.boxShadow = "";
           onEnd();
         };
         const handle = (t) => {
-          const r = zone.getBoundingClientRect();
-          const maxR = Math.max(24, Math.round(r.width * 0.42));
-          let dx = t.clientX - (r.left + r.width * 0.5);
-          let dy = t.clientY - (r.top + r.height * 0.5);
+          let dx = t.clientX - cx;
+          let dy = t.clientY - cy;
           const d = Math.hypot(dx, dy);
           if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
-          knob.style.transform = `translate(${dx}px, ${dy}px)`;
+          knob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(1.08)`;
           onMove(dx / maxR, dy / maxR);
         };
         const isTidStillActive = (touchList) => {
@@ -12108,17 +12129,22 @@
           e.stopPropagation();
           ensureAudio();
           state.touch.active = true;
-          // Auto-recover if previous tid was dropped/missed by browser
           if (tid !== null && !isTidStillActive(e.touches)) {
             resetStick();
           }
           if (tid === null && e.changedTouches.length > 0) {
             const t = e.changedTouches[0];
+            const r = zone.getBoundingClientRect();
+            cx = r.left + r.width * 0.5;
+            cy = r.top + r.height * 0.5;
+            maxR = Math.max(24, Math.round(r.width * 0.44));
             tid = t.identifier;
+            knob.style.transition = "none";
+            if (glowColor) zone.style.boxShadow = `0 0 22px ${glowColor}`;
             handle(t);
           }
         }, { passive: false });
-        // Track movement on window so sliding thumb outside the circle never loses aim!
+        // Track movement on window with zero layout reflow so sliding outside circle stays silky-smooth!
         window.addEventListener("touchmove", (e) => {
           if (tid === null) return;
           for (let i = 0; i < e.changedTouches.length; i++) {
@@ -12150,12 +12176,14 @@
       bindJoystick(
         joyMoveZone, joyMoveKnob,
         (x, y) => { state.touch.moveX = x; state.touch.moveY = y; },
-        () => { state.touch.moveX = 0; state.touch.moveY = 0; }
+        () => { state.touch.moveX = 0; state.touch.moveY = 0; },
+        "rgba(45, 212, 191, 0.45)"
       );
       bindJoystick(
         joyAimZone, joyAimKnob,
-        (x, y) => { state.touch.aimX = x; state.touch.aimY = y; state.touch.firing = Math.hypot(x, y) > 0.26; },
-        () => { state.touch.aimX = 0; state.touch.aimY = 0; state.touch.firing = false; }
+        (x, y) => { state.touch.aimX = x; state.touch.aimY = y; state.touch.firing = Math.hypot(x, y) > 0.24; },
+        () => { state.touch.aimX = 0; state.touch.aimY = 0; state.touch.firing = false; },
+        "rgba(251, 191, 36, 0.50)"
       );
       btnTouchDash.addEventListener("touchstart", (e) => { e.preventDefault(); ensureAudio(); triggerDash(); }, { passive: false });
       btnTouchDash.addEventListener("click", () => { ensureAudio(); triggerDash(); });
