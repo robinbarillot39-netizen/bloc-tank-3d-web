@@ -132,8 +132,8 @@
         <h1 class="hidden md:block text-sm sm:text-base font-extrabold tracking-tight text-[var(--foreground)] leading-none whitespace-nowrap">BLOC TANK <span class="text-[var(--primary)]">3D</span></h1>
       </div>
 
-      <!-- Mode Tabs (horizontally scrollable on narrow phones) -->
-      <div class="flex items-center min-w-0 overflow-x-auto no-scrollbar rounded-lg bg-[var(--background)] border border-[var(--border)] p-0.5 text-[11px] sm:text-xs">
+      <!-- Mode Tabs (horizontally scrollable on narrow phones; hidden during mobile combat) -->
+      <div id="modeTabsWrap" class="flex items-center min-w-0 overflow-x-auto no-scrollbar rounded-lg bg-[var(--background)] border border-[var(--border)] p-0.5 text-[11px] sm:text-xs">
         <button id="tabCombat" type="button" class="px-2 sm:px-2.5 py-1 rounded-md font-semibold whitespace-nowrap ui-tab-on">
           Standard
         </button>
@@ -218,9 +218,9 @@
         <span id="accountBtnLabel" class="hidden sm:inline max-w-[76px] truncate">Compte</span>
       </button>
 
-      <!-- Graphics Quality Toggle (Ultra / Perf) -->
-      <button id="btnGraphics" type="button" title="Qualité graphique (Ultra : HDRI, Ombres douces, Réflexions, Volumétrique)"
-        class="hidden lg:inline-flex h-8 px-2 items-center justify-center rounded-md bg-[var(--background)] border border-[var(--border)] text-xs font-bold text-[var(--primary)] whitespace-nowrap hover:opacity-85">
+      <!-- Graphics Quality Toggle (Ultra / Perf / Éco) -->
+      <button id="btnGraphics" type="button" title="Qualité graphique (Ultra / Perf / Éco)"
+        class="inline-flex h-8 px-2 items-center justify-center rounded-md bg-[var(--background)] border border-[var(--border)] text-[11px] sm:text-xs font-bold text-[var(--primary)] whitespace-nowrap hover:opacity-85">
         <span id="gfxLabel">Ultra</span>
       </button>
 
@@ -417,23 +417,23 @@
 
     <!-- Touch Controls (Combat on phones & tablets) -->
     <div id="touchControls" class="hidden absolute inset-0 pointer-events-none z-10 safe-bottom">
-      <div id="joyMoveZone" class="pointer-events-auto absolute bottom-5 left-4 w-28 h-28 sm:w-32 sm:h-32 rounded-full border-2 border-[var(--foreground)]/30 bg-[var(--card)]/40 hud-glass flex items-center justify-center shadow-lg">
-        <span class="pointer-events-none absolute bottom-2 text-[9px] font-extrabold uppercase tracking-wider text-[var(--foreground)]/55">DÉPL.</span>
-        <div id="joyMoveKnob" class="w-12 h-12 rounded-full bg-[var(--foreground)]/60 shadow-md"></div>
+      <div id="joyMoveZone" class="pointer-events-auto absolute bottom-4 left-4 w-28 h-28 sm:w-32 sm:h-32 rounded-full border-2 border-teal-400/75 bg-slate-950/45 backdrop-blur-[2px] flex items-center justify-center shadow-xl">
+        <span class="pointer-events-none absolute bottom-1.5 text-[9px] font-extrabold uppercase tracking-wider text-teal-200/90 drop-shadow">ROULER</span>
+        <div id="joyMoveKnob" class="w-12 h-12 rounded-full bg-teal-400/90 border-2 border-white/90 shadow-lg"></div>
       </div>
-      <div id="joyAimZone" class="pointer-events-auto absolute bottom-5 right-4 w-28 h-28 sm:w-32 sm:h-32 rounded-full border-2 border-amber-500/50 bg-[var(--card)]/40 hud-glass flex items-center justify-center shadow-lg">
-        <span class="pointer-events-none absolute bottom-2 text-[9px] font-extrabold uppercase tracking-wider text-amber-500/80">TIRER</span>
-        <div id="joyAimKnob" class="w-12 h-12 rounded-full bg-amber-500/80 shadow-md"></div>
+      <div id="joyAimZone" class="pointer-events-auto absolute bottom-4 right-4 w-28 h-28 sm:w-32 sm:h-32 rounded-full border-2 border-amber-400/80 bg-slate-950/45 backdrop-blur-[2px] flex items-center justify-center shadow-xl">
+        <span class="pointer-events-none absolute bottom-1.5 text-[9px] font-extrabold uppercase tracking-wider text-amber-200/95 drop-shadow">VISER / TIRER</span>
+        <div id="joyAimKnob" class="w-12 h-12 rounded-full bg-amber-400/95 border-2 border-white/90 shadow-lg"></div>
       </div>
       <div class="pointer-events-none absolute bottom-36 sm:bottom-40 right-4 flex flex-col items-end gap-2">
-        <button id="btnTouchGraft" type="button" class="hidden pointer-events-auto px-3.5 py-2 rounded-full bg-emerald-600 text-white font-extrabold text-xs shadow-lg active:scale-95">
+        <button id="btnTouchGraft" type="button" class="hidden pointer-events-auto px-3.5 py-2 rounded-full bg-emerald-500 border border-white/70 text-white font-extrabold text-xs shadow-lg active:scale-95">
           GREFFER
         </button>
-        <button id="btnTouchFps" type="button" class="pointer-events-auto px-3 py-1.5 rounded-full bg-[var(--card)]/85 border border-[var(--border)] text-[var(--foreground)] font-bold text-[11px] shadow-md hud-glass active:scale-95">
+        <button id="btnTouchFps" type="button" class="pointer-events-auto px-3 py-1.5 rounded-full bg-slate-900/80 border border-white/30 text-white font-bold text-[11px] shadow-md active:scale-95">
           1ère Pers.
         </button>
-        <button id="btnTouchDash" type="button" class="pointer-events-auto px-4 py-2.5 rounded-full bg-amber-500 text-stone-950 font-extrabold text-xs shadow-lg active:scale-95">
-          BOOST
+        <button id="btnTouchDash" type="button" class="pointer-events-auto px-4 py-2 rounded-full bg-amber-400 border border-white/70 text-stone-950 font-extrabold text-xs shadow-lg active:scale-95">
+          ⚡ BOOST
         </button>
       </div>
     </div>
@@ -855,8 +855,8 @@
             </div>
           </div>
 
-          <!-- Section 2: Controls (2x2 clean stacked cells — never overlaps) -->
-          <div class="flex flex-col gap-2">
+          <!-- Section 2: Controls (Desktop keyboard cards hidden on mobile; compact touch hint on phones) -->
+          <div class="hidden md:flex flex-col gap-2">
             <div class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Commandes</div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div class="rounded-xl bg-[var(--background)] border border-[var(--border)] px-3 py-2.5 flex flex-col gap-1.5 min-w-0">
@@ -893,15 +893,18 @@
               </div>
             </div>
           </div>
+          <div class="md:hidden rounded-xl bg-[var(--background)] border border-[var(--border)] px-3 py-2 text-[11px] text-[var(--muted-foreground)] text-center">
+            📱 <strong class="text-[var(--foreground)]">Tactile :</strong> Joystick gauche = Rouler • Joystick droit = Viser &amp; Tirer
+          </div>
 
-          <!-- Section 3: Primary Actions -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          <!-- Section 3: Primary Actions (Sticky on phones so Play is always visible immediately!) -->
+          <div class="sticky bottom-0 z-10 grid grid-cols-2 gap-2 pt-2.5 pb-1 -mx-5 px-5 sm:-mx-6 sm:px-6 bg-[var(--card)]/95 backdrop-blur-sm border-t border-[var(--border)]/60 rounded-b-2xl">
             <button id="btnOpenEditorStart" type="button"
-              class="py-3 px-4 rounded-xl font-bold text-sm bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)] whitespace-nowrap transition-all">
+              class="py-3 px-3 sm:px-4 rounded-xl font-bold text-xs sm:text-sm bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)] whitespace-nowrap transition-all">
               ÉDITER MON CHAR
             </button>
             <button id="btnStart" type="button"
-              class="py-3 px-4 rounded-xl font-bold text-sm tracking-wide bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-92 shadow-md whitespace-nowrap transition-all">
+              class="py-3 px-3 sm:px-4 rounded-xl font-bold text-xs sm:text-sm tracking-wide bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-92 shadow-md whitespace-nowrap transition-all">
               JOUER EN 3D
             </button>
           </div>
@@ -2860,15 +2863,18 @@
           // 7) REAL PLANAR REFLECTION (Physical Fresnel Water Lakes, Wet Asphalt Puddles & Studio Floor)
           if (mType > 5.5 && mType < 6.5) {
             float waterF = 0.03 + 0.95 * pow(1.0 - NdotV, 4.5);
-            vec3 waterDeep = mix(vec3(0.018, 0.075, 0.095), vec3(0.008, 0.022, 0.042), uIsDark);
+            vec3 waterDeep = mix(vec3(0.024, 0.14, 0.22), vec3(0.010, 0.035, 0.068), uIsDark);
             vec3 waterRefl = envHDRI * 0.95;
             if (uUseRefl > 0.5) {
               vec2 rUv = vReflPos.xy / vReflPos.w * 0.5 + 0.5;
               vec2 sampleUv = clamp(rUv + N.xz * 0.040, vec2(0.005), vec2(0.995));
               vec3 planar = texture2D(uReflTex, sampleUv).rgb;
               waterRefl = mix(waterRefl, planar * planar * 1.15, 0.78);
+            } else {
+              // Crisp sky-blue water sheen when planar reflections are disabled (Perf / Éco)
+              waterRefl = mix(vec3(0.07, 0.28, 0.44), waterRefl * vec3(0.75, 0.95, 1.15), 0.42);
             }
-            col = mix(waterDeep * (0.65 + 0.45 * sunVis), waterRefl, clamp(waterF, 0.16, 0.94)) + specDirect * 1.85;
+            col = mix(waterDeep * (0.72 + 0.45 * sunVis), waterRefl, clamp(waterF, 0.22, 0.92)) + specDirect * 1.85;
           } else if (uUseRefl > 0.5 && mType > 3.5 && mType < 4.9 && rough < 0.34) {
             vec2 rUv = vReflPos.xy / vReflPos.w * 0.5 + 0.5;
             vec2 sampleUv = clamp(rUv + N.xz * 0.015, vec2(0.005), vec2(0.995));
@@ -7981,10 +7987,15 @@
         infLootDock.classList.add("hidden");
         splitHud.classList.add("hidden");
         respawnBanner.classList.add("hidden");
+        const modeTabsWrap = document.getElementById("modeTabsWrap");
+        if (modeTabsWrap) {
+          modeTabsWrap.classList.remove("hidden", "lg:flex");
+          modeTabsWrap.classList.add("flex");
+        }
         touchControls.classList.add("hidden");
         mobileIntegrity.classList.add("hidden");
         combatStatsStrip.classList.add("hidden");
-        combatStatsStrip.classList.remove("sm:flex");
+        combatStatsStrip.classList.remove("flex", "sm:flex");
         combatIntegrityStrip.classList.add("hidden");
         combatIntegrityStrip.classList.remove("xl:flex");
         combatScoreBox.classList.add("hidden");
@@ -9286,7 +9297,7 @@
       //     Realistic Roads + Water + Translucency -> God-Rays + Motion Blur + ACES
       // =========================================================================
       let viewW = 800, viewH = 600, dpr = 1, glDpr = 1;
-      let dynResScale = isTouchMobile ? 0.85 : 1.0;
+      let dynResScale = 1.0;
       const prevCamState = { eyeX: 0, eyeY: 26, eyeZ: 26, yaw: 0, pitch: 0.91 };
 
       function resize() {
@@ -9294,9 +9305,9 @@
         const rawDpr = window.devicePixelRatio || 1;
         dpr = Math.min(isLowEndDevice ? 1.5 : 2, rawDpr);
         const gfx = state.graphics || "ultra";
-        const maxGlDpr = gfx === "eco" ? 1.0 : (gfx === "perf" ? 1.35 : (isTouchMobile ? 1.25 : 1.75));
+        const maxGlDpr = gfx === "eco" ? 1.15 : (gfx === "perf" ? 1.35 : (isTouchMobile ? 1.25 : 1.75));
         const resMult = gfx === "ultra" ? 1.0 : dynResScale;
-        glDpr = Math.max(0.55, Math.min(maxGlDpr, rawDpr) * resMult);
+        glDpr = Math.max(0.65, Math.min(maxGlDpr, rawDpr) * resMult);
         viewW = Math.max(300, Math.floor(rect.width));
         viewH = Math.max(240, Math.floor(rect.height));
         glCanvas.width = Math.max(240, Math.floor(viewW * glDpr));
@@ -9692,9 +9703,12 @@
       function renderSinglePass(baseEye, baseTarget, camModeUse, camDistUse, ownerTank, vpX, vpY, vpW, vpH, useScissor) {
         const aspect = vpW / Math.max(1, vpH);
         const isFps = (state.mode === "playing" || state.mode === "paused") && camModeUse === "fps";
-        const fov = state.mode === "editor"
+        const baseFov = state.mode === "editor"
           ? (42 * Math.PI / 180)
           : (isFps ? (state.cam.fpsFov * Math.PI / 180) : (camModeUse === "chase" ? 48 * Math.PI / 180 : 40 * Math.PI / 180));
+        // On portrait phones (aspect < 1), widen vertical FOV so horizontal battlefield view stays comfortable
+        const portraitBoost = (aspect < 1.0) ? Math.min(1.52, Math.pow(1.0 / Math.max(0.42, aspect), 0.50)) : 1.0;
+        const fov = Math.min(74 * Math.PI / 180, baseFov * portraitBoost);
         mat4Perspective(projMat, fov, aspect, isFps ? 0.22 : 0.85, 620);
 
         const applyShake = state.mode === "playing" && state.shake > 0.02;
@@ -10864,12 +10878,17 @@
             octx.restore();
           }
 
-          // Tactical Minimap Radar (bottom-right, shows roads, hamlets, trees & tanks)
-          if (viewW >= 480) {
-            const mapW = state.gameType === "conquest" ? 210 : 190;
+          // Tactical Minimap Radar (top-left compact radar on touch mobile so it never overlaps joysticks; bottom-right on desktop)
+          const isTouchOn = touchControls && !touchControls.classList.contains("hidden");
+          if (isTouchOn || viewW >= 480) {
+            const mapW = isTouchOn
+              ? (viewW < 500 ? 96 : 112)
+              : (state.gameType === "conquest" ? 210 : 190);
             const mapH = Math.round(mapW * (ARENA_H / ARENA_W));
-            const mx0 = (state.gameType === "conquest" && state.mpMode === "split") ? Math.round((viewW - mapW) * 0.5) : (viewW - mapW - 14);
-            const my0 = viewH - mapH - 14;
+            const mx0 = isTouchOn
+              ? 12
+              : ((state.gameType === "conquest" && state.mpMode === "split") ? Math.round((viewW - mapW) * 0.5) : (viewW - mapW - 14));
+            const my0 = isTouchOn ? 46 : (viewH - mapH - 14);
             const toMapX = (wx) => mx0 + ((wx + HALF_W) / ARENA_W) * mapW;
             const toMapY = (wz) => my0 + ((wz + HALF_H) / ARENA_H) * mapH;
             const sx = mapW / ARENA_W;
@@ -11556,13 +11575,20 @@
         const isInf  = state.gameType === "infinite";
         const isTeamMode = isConq || isDuel || isBR || isInf;
         const isSplit = isConq && state.mpMode === "split";
+        const isTouchDevice = "ontouchstart" in window || navigator.maxTouchPoints > 0 || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+        const showTouch = !isSplit && isTouchDevice;
+        const modeTabsWrap = document.getElementById("modeTabsWrap");
+        if (modeTabsWrap) {
+          modeTabsWrap.classList.add("hidden", "lg:flex");
+          modeTabsWrap.classList.remove("flex");
+        }
         combatStatsStrip.classList.toggle("hidden", isTeamMode);
-        combatStatsStrip.classList.toggle("sm:flex", !isTeamMode);
+        combatStatsStrip.classList.toggle("flex", !isTeamMode);
         combatIntegrityStrip.classList.add("hidden");
         combatIntegrityStrip.classList.toggle("xl:flex", !isSplit);
         combatScoreBox.classList.toggle("hidden", isTeamMode);
         mobileIntegrity.classList.toggle("hidden", isTeamMode);
-        bottomHud.classList.toggle("hidden", isSplit);
+        bottomHud.classList.toggle("hidden", isSplit || showTouch);
         conquestHudBar.classList.toggle("hidden", !isConq);
         duelHudBar.classList.toggle("hidden", !isDuel);
         brHudBar.classList.toggle("hidden", !isBR);
@@ -11572,14 +11598,14 @@
         infLootDock.classList.toggle("hidden", !isInf);
         splitHud.classList.toggle("hidden", !isSplit);
         respawnBanner.classList.add("hidden");
-        btnCamMode.classList.remove("hidden");
-        btnCamMode.classList.add("inline-flex");
-        btnFpsMode.classList.remove("hidden");
-        btnFpsMode.classList.add("inline-flex");
+        btnCamMode.classList.toggle("hidden", showTouch);
+        btnCamMode.classList.toggle("inline-flex", !showTouch);
+        btnFpsMode.classList.toggle("hidden", showTouch);
+        btnFpsMode.classList.toggle("inline-flex", !showTouch);
         btnPause.classList.remove("hidden");
         btnPause.classList.add("inline-flex");
-        zoomControls.classList.remove("hidden");
-        zoomControls.classList.add("inline-flex");
+        zoomControls.classList.toggle("hidden", showTouch);
+        zoomControls.classList.toggle("inline-flex", !showTouch);
         state.cam.dragging = false;
         pauseLabel.textContent = "Pause";
         setCamMode(state.camMode);
@@ -11596,8 +11622,7 @@
         tabEditor.className   = tabBase + "ui-tab-off";
 
         renderActiveUpgradeBadges();
-        const isTouchDevice = "ontouchstart" in window || navigator.maxTouchPoints > 0 || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
-        if (!isSplit && isTouchDevice) {
+        if (showTouch) {
           touchControls.classList.remove("hidden");
           state.touch.active = true;
         } else {
@@ -11634,6 +11659,11 @@
         state.cam.fpsLastMouseY = null;
         MP.reset();
 
+        const modeTabsWrap = document.getElementById("modeTabsWrap");
+        if (modeTabsWrap) {
+          modeTabsWrap.classList.remove("hidden", "lg:flex");
+          modeTabsWrap.classList.add("flex");
+        }
         gameOverOverlay.classList.add("hidden");
         pauseOverlay.classList.add("hidden");
         upgradeOverlay.classList.add("hidden");
@@ -11653,7 +11683,7 @@
         touchControls.classList.add("hidden");
         mobileIntegrity.classList.add("hidden");
         combatStatsStrip.classList.add("hidden");
-        combatStatsStrip.classList.remove("sm:flex");
+        combatStatsStrip.classList.remove("flex", "sm:flex");
         combatIntegrityStrip.classList.add("hidden");
         combatIntegrityStrip.classList.remove("xl:flex");
         combatScoreBox.classList.add("hidden");
